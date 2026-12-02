@@ -63,6 +63,11 @@ type Tab =
   | "half_yearly_extra"
   | "yearly_extra";
 
+type ExtraPaymentCategory = Exclude<
+  ContributionPaymentCategory,
+  "regular"
+>;
+
 type HistoryFilters = {
   month: string;
   year: string;
@@ -383,7 +388,7 @@ export default function ContributionsPage() {
     useState("");
 
   const [quickExtraCategory, setQuickExtraCategory] =
-    useState<ContributionPaymentCategory>(
+    useState<ExtraPaymentCategory>(
       "half_yearly_extra"
     );
 
@@ -690,8 +695,6 @@ export default function ContributionsPage() {
     busy.current = true;
     setSubmitting(true);
 
-    let saved = false;
-
     try {
       const payload = {
         paidAmount: Number(paid),
@@ -716,8 +719,6 @@ export default function ContributionsPage() {
         });
       }
 
-      saved = true;
-
       resetForm();
 
       setSuccess(
@@ -735,10 +736,8 @@ export default function ContributionsPage() {
 
       await loadData();
     } finally {
-      if (!saved) resetForm();
-
+      // Keep the form values when saving fails.
       setSubmitting(false);
-
       busy.current = false;
     }
   };
@@ -747,7 +746,7 @@ export default function ContributionsPage() {
   // EXTRA CONTRIBUTION HELPERS
   // ------------------------------------------------
 
-  const extraCategory: ContributionPaymentCategory =
+  const extraCategory: ExtraPaymentCategory =
     activeTab === "half_yearly_extra"
       ? "half_yearly_extra"
       : "yearly_extra";
@@ -774,7 +773,7 @@ export default function ContributionsPage() {
 
   const handleExtraSubmit = async (
     event: FormEvent<HTMLFormElement>,
-    category: ContributionPaymentCategory = extraCategory
+    category: ExtraPaymentCategory = extraCategory
   ) => {
     event.preventDefault();
 
@@ -832,22 +831,16 @@ export default function ContributionsPage() {
         note: extraNote.trim(),
       };
 
-      // Keep the category explicit so TypeScript
-      // can correctly resolve the API input union.
       if (category === "half_yearly_extra") {
         await createContributionPayment({
           ...commonPayload,
           paymentCategory: "half_yearly_extra",
         });
-      } else if (category === "yearly_extra") {
+      } else {
         await createContributionPayment({
           ...commonPayload,
           paymentCategory: "yearly_extra",
         });
-      } else {
-        throw new Error(
-          "Invalid additional savings category."
-        );
       }
 
       resetExtraForm();
@@ -1448,7 +1441,7 @@ export default function ContributionsPage() {
                   value={quickExtraCategory}
                   onChange={(event) =>
                     setQuickExtraCategory(
-                      event.target.value as ContributionPaymentCategory
+                      event.target.value as ExtraPaymentCategory
                     )
                   }
                   className={inputClass}
