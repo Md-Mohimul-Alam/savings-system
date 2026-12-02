@@ -12,10 +12,12 @@ const memberPopulation = {
   },
 };
 
-const PLAN_AMOUNTS = {
-  monthly: 1000,
-  half_yearly: 6000,
-  yearly: 12000,
+const FREQUENCIES = ["monthly", "half_yearly", "yearly"];
+
+const PERIOD_MULTIPLIERS = {
+  monthly: 1,
+  half_yearly: 6,
+  yearly: 12,
 };
 
 const fail = (message, statusCode = 400) => {
@@ -73,15 +75,29 @@ const validateYear = (value) => {
 };
 
 const validateFrequency = (value) => {
-  if (
-    !["monthly", "half_yearly", "yearly"].includes(value)
-  ) {
+  if (!FREQUENCIES.includes(value)) {
     fail(
       "Frequency must be monthly, half_yearly, or yearly"
     );
   }
 
   return value;
+};
+
+const validateMoney = (value, label) => {
+  const amount = Number(value);
+  const paisa = Math.round(amount * 100);
+
+  if (
+    !Number.isFinite(amount) ||
+    amount < 0 ||
+    !Number.isSafeInteger(paisa) ||
+    Math.abs(amount * 100 - paisa) > 0.000001
+  ) {
+    fail(`${label} must be a valid amount with at most 2 decimals`);
+  }
+
+  return paisa / 100;
 };
 
 const handleError = (res, error, fallback) => {
@@ -106,7 +122,7 @@ const handleError = (res, error, fallback) => {
 };
 
 // --------------------------------------------------
-// PERIOD DATE GENERATION
+// DATE HELPERS
 // --------------------------------------------------
 
 const getPeriodDetails = (frequency, year, periodNumber) => {
@@ -121,6 +137,7 @@ const getPeriodDetails = (frequency, year, periodNumber) => {
 
     start = new Date(Date.UTC(year, periodNumber - 1, 1));
     end = new Date(Date.UTC(year, periodNumber, 0));
+
     dueDate = new Date(
       Date.UTC(year, periodNumber - 1, 15, 23, 59, 59)
     );
@@ -158,11 +175,143 @@ const getPeriodDetails = (frequency, year, periodNumber) => {
   };
 };
 
-const getExpectedAmount = (frequency) =>
-  PLAN_AMOUNTS[frequency];
+const getPeriodCount = (frequency) => {
+  if (frequency === "monthly") return 12;
+  if (frequency === "half_yearly") return 2;
+  return 1;
+};
+
+const getExpectedAmount = (member, frequency) => {
+  const monthlyAmount = validateMoney(
+    member.monthlyContribution ?? 1000,
+    "Member monthly contribution"
+  );
+
+  const multiplier = PERIOD_MULTIPLIERS[frequency];
+
+  const expectedAmount = monthlyAmount * multiplier;
+
+  return validateMoney(
+    expectedAmount,
+    "Expected contribution"
+  );
+};
+
+const dateValue = (value, fallback) => {
+  const date = value ? new Date(value) : new Date(fallback);
+
+  if (Number.isNaN(date.getTime())) {
+    fail("Member has an invalid contribution plan date");
+  }
+
+  return date;
+};
 
 // --------------------------------------------------
-// PERIOD GENERATION
+// PLAN SELECTION
+// --------------------------------------------------
+
+const getMemberPlan = (member) => {
+  const currentFrequency = validateFrequency(
+    member.contributionFrequency || "monthly"
+  );
+
+  const currentEffectiveFrom = dateValue(
+    member.contributionPlanEffectiveFrom,
+    member.joinDate || new Date()
+  );
+
+  let pendingFrequency = null;
+  let pendingEffectiveFrom = null;
+
+  if (
+    member.pendingContributionFrequency ||
+    member.pendingContributionEffectiveFrom
+  ) {
+    if (
+      !member.pendingContributionFrequency ||
+      !member.pendingContributionEffectiveFrom
+    ) {
+      fail("Member has an incomplete pending contribution plan");
+    }
+
+    pendingFrequency = validateFrequency(
+      member.pendingContributionFrequency
+    );
+
+    pendingEffectiveFrom = dateValue(
+      member.pendingContributionEffectiveFrom
+    );
+
+    if (pendingEffectiveFrom <= currentEffectiveFrom) {
+      fail("Pending plan date must be after the current plan date");
+    }
+  }
+
+  return {
+    currentFrequency,
+    currentEffectiveFrom,
+    pendingFrequency,
+    pendingEffectiveFrom,
+  };
+};
+
+// --------------------------------------------------
+// PERIOD ELIGIBILITY
+// --------------------------------------------------
+
+const shouldGeneratePeriod = ({
+  dates,
+  frequency,
+  member,
+  plan,
+}) => {
+  const joinDate = dateValue(
+    member.joinDate,
+    member.createdAt || new Date()
+  );
+
+  // Do not create obligations entirely before the member joined.
+  if (dates.periodEnd < joinDate) {
+    return false;
+  }
+
+  // Do not create obligations entirely before the current plan began.
+  if (dates.periodEnd < plan.currentEffectiveFrom) {
+    return false;
+  }
+
+  if (!plan.pendingEffectiveFrom) {
+    return frequency === plan.currentFrequency;
+  }
+
+  const pendingDate = plan.pendingEffectiveFrom;
+
+  // A period crossing the plan-change date is skipped.
+  // This avoids overlapping or prorated obligations.
+  const crossesPlanChange =
+    dates.periodStart < pendingDate &&
+    dates.periodEnd >= pendingDate;
+
+  if (crossesPlanChange) {
+    return false;
+  }
+
+  // Periods ending before the change date use the current plan.
+  if (dates.periodEnd < pendingDate) {
+    return frequency === plan.currentFrequency;
+  }
+
+  // Periods starting on/after the change date use the pending plan.
+  if (dates.periodStart >= pendingDate) {
+    return frequency === plan.pendingFrequency;
+  }
+
+  return false;
+};
+
+// --------------------------------------------------
+// BUILD PERIOD
 // --------------------------------------------------
 
 const buildPeriod = ({
@@ -184,50 +333,76 @@ const buildPeriod = ({
     periodYear: year,
     periodNumber,
     ...dates,
-    expectedAmount: getExpectedAmount(frequency),
+    expectedAmount: getExpectedAmount(member, frequency),
     paidAmount: 0,
     fineAmount: 0,
     finePaidAmount: 0,
+    fineAppliedAt: null,
     status: "due",
     dataScope,
   };
 };
+
+// --------------------------------------------------
+// GENERATE PERIODS FOR ONE MEMBER
+// --------------------------------------------------
 
 const generatePeriodsForMember = async (
   member,
   year,
   dataScope
 ) => {
-  const frequency = validateFrequency(
-    member.contributionFrequency || "monthly"
-  );
+  const plan = getMemberPlan(member);
 
-  const periodCount =
-    frequency === "monthly"
-      ? 12
-      : frequency === "half_yearly"
-        ? 2
-        : 1;
+  const frequencies = [
+    ...new Set([
+      plan.currentFrequency,
+      plan.pendingFrequency,
+    ].filter(Boolean)),
+  ];
 
   const documents = [];
 
-  for (
-    let periodNumber = 1;
-    periodNumber <= periodCount;
-    periodNumber += 1
-  ) {
-    documents.push(
-      buildPeriod({
-        member,
+  for (const frequency of frequencies) {
+    const periodCount = getPeriodCount(frequency);
+
+    for (
+      let periodNumber = 1;
+      periodNumber <= periodCount;
+      periodNumber += 1
+    ) {
+      const dates = getPeriodDetails(
         frequency,
         year,
-        periodNumber,
-        dataScope,
-      })
-    );
+        periodNumber
+      );
+
+      if (
+        !shouldGeneratePeriod({
+          dates,
+          frequency,
+          member,
+          plan,
+        })
+      ) {
+        continue;
+      }
+
+      documents.push(
+        buildPeriod({
+          member,
+          frequency,
+          year,
+          periodNumber,
+          dataScope,
+        })
+      );
+    }
   }
 
-  if (!documents.length) return [];
+  if (!documents.length) {
+    return [];
+  }
 
   const operations = documents.map((document) => ({
     updateOne: {
@@ -251,10 +426,10 @@ const generatePeriodsForMember = async (
 
   return ContributionPeriod.find({
     member: member._id,
-    frequency,
     periodYear: year,
     dataScope,
   }).sort({
+    periodStart: 1,
     periodNumber: 1,
   });
 };
@@ -274,11 +449,22 @@ const generatePeriods = async (req, res) => {
       dataScope: req.dataScope,
       membershipStatus: "active",
     }).select(
-      "_id name contributionFrequency monthlyContribution"
+      [
+        "_id",
+        "name",
+        "joinDate",
+        "createdAt",
+        "monthlyContribution",
+        "contributionFrequency",
+        "contributionPlanEffectiveFrom",
+        "pendingContributionFrequency",
+        "pendingContributionEffectiveFrom",
+      ].join(" ")
     );
 
     let generatedCount = 0;
     let skippedCount = 0;
+
     const errors = [];
 
     for (const member of members) {
@@ -289,7 +475,7 @@ const generatePeriods = async (req, res) => {
           dataScope: req.dataScope,
         });
 
-        await generatePeriodsForMember(
+        const periods = await generatePeriodsForMember(
           member,
           year,
           req.dataScope
@@ -306,7 +492,10 @@ const generatePeriods = async (req, res) => {
           afterCount - beforeCount
         );
 
-        skippedCount += beforeCount;
+        skippedCount += Math.max(
+          0,
+          periods.length - (afterCount - beforeCount)
+        );
       } catch (error) {
         errors.push({
           memberId: member._id,
@@ -378,7 +567,7 @@ const getAllContributionPeriods = async (req, res) => {
       .populate(memberPopulation)
       .sort({
         periodYear: -1,
-        periodNumber: 1,
+        periodStart: 1,
         _id: -1,
       });
 
@@ -426,7 +615,7 @@ const getMyContributionPeriods = async (req, res) => {
     const periods = await ContributionPeriod.find(filter)
       .sort({
         periodYear: -1,
-        periodNumber: 1,
+        periodStart: 1,
       });
 
     return res.status(200).json({
