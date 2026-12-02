@@ -770,87 +770,97 @@ export default function ContributionsPage() {
   };
 
   const handleExtraSubmit = async (
-    event: FormEvent<HTMLFormElement>
-  ) => {
-    event.preventDefault();
+  event: FormEvent<HTMLFormElement>
+) => {
+  event.preventDefault();
 
-    if (busy.current || disabled) return;
+  if (busy.current || disabled) return;
 
-    setError("");
-    setSuccess("");
+  setError("");
+  setSuccess("");
 
-    if (!extraMemberId) {
-      return setError("Select a member.");
+  if (!extraMemberId) {
+    return setError("Select a member.");
+  }
+
+  if (
+    !validMoney(extraAmount) ||
+    Number(extraAmount) <= 0
+  ) {
+    return setError(
+      "Enter a valid amount greater than zero."
+    );
+  }
+
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(
+      extraDate
+    )
+  ) {
+    return setError(
+      "Enter the actual payment date and time."
+    );
+  }
+
+  const date = new Date(
+    `${extraDate}:00+06:00`
+  );
+
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getTime() > Date.now()
+  ) {
+    return setError(
+      "Payment date must be valid and cannot be in the future."
+    );
+  }
+
+  busy.current = true;
+  setSubmitting(true);
+
+  try {
+    const commonPayload = {
+      memberId: extraMemberId,
+      amount: Number(extraAmount),
+      paymentDate: date.toISOString(),
+      paymentMethod: extraMethod,
+      transactionReference: extraReference.trim(),
+      note: extraNote.trim(),
+    };
+
+    if (activeTab === "half_yearly_extra") {
+      await createContributionPayment({
+        ...commonPayload,
+        paymentCategory: "half_yearly_extra",
+      });
+    } else {
+      await createContributionPayment({
+        ...commonPayload,
+        paymentCategory: "yearly_extra",
+      });
     }
 
-    if (
-      !validMoney(extraAmount) ||
-      Number(extraAmount) <= 0
-    ) {
-      return setError(
-        "Enter a valid amount greater than zero."
-      );
-    }
+    resetExtraForm();
 
-    if (
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(
-        extraDate
-      )
-    ) {
-      return setError(
-        "Enter the actual payment date and time."
-      );
-    }
-
-    const date = new Date(
-      `${extraDate}:00+06:00`
+    setSuccess(
+      "Extra contribution saved successfully. Member savings have been updated."
     );
 
-    if (
-      Number.isNaN(date.getTime()) ||
-      date.getTime() > Date.now()
-    ) {
-      return setError(
-        "Payment date must be valid and cannot be in the future."
-      );
-    }
+    await loadData();
+  } catch (err) {
+    setError(
+      errorMessage(
+        err,
+        "Failed to save extra contribution"
+      )
+    );
 
-    busy.current = true;
-    setSubmitting(true);
-
-    try {
-      await createContributionPayment({
-        memberId: extraMemberId,
-        amount: Number(extraAmount),
-        paymentCategory: extraCategory,
-        paymentDate: date.toISOString(),
-        paymentMethod: extraMethod,
-        transactionReference:
-          extraReference.trim(),
-        note: extraNote.trim(),
-      });
-
-      resetExtraForm();
-
-      setSuccess(
-        "Extra contribution saved successfully. Member savings have been updated."
-      );
-
-      await loadData();
-    } catch (err) {
-      setError(
-        errorMessage(
-          err,
-          "Failed to save extra contribution"
-        )
-      );
-
-      await loadData();
-    } finally {
-      setSubmitting(false);
-      busy.current = false;
-    }
-  };
+    await loadData();
+  } finally {
+    setSubmitting(false);
+    busy.current = false;
+  }
+};
 
   const handleReverseExtraPayment = async (
     payment: ContributionPayment
