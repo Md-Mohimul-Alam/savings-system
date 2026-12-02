@@ -22,6 +22,21 @@ export type ContributionFineStatus =
   | "partial"
   | "due";
 
+export type ContributionPaymentCategory =
+  | "regular"
+  | "half_yearly_extra"
+  | "yearly_extra";
+
+export type ContributionPaymentStatus =
+  | "posted"
+  | "reversed";
+
+export type ContributionPaymentMethod =
+  | "cash"
+  | "bank"
+  | "mobile_banking"
+  | "other";
+
 export interface ContributionPeriodMember {
   _id: string;
   name?: string;
@@ -37,7 +52,6 @@ export interface ContributionPeriodMember {
 
 export interface ContributionPeriod {
   _id: string;
-
   member: string | ContributionPeriodMember;
 
   frequency: ContributionFrequency;
@@ -113,7 +127,128 @@ export interface ContributionPeriodResponse {
 }
 
 // --------------------------------------------------
-// API FUNCTIONS
+// PAYMENT TYPES
+// --------------------------------------------------
+
+export interface ContributionPaymentMember {
+  _id: string;
+  name?: string;
+  memberCode?: string;
+  phone?: string;
+}
+
+export interface ContributionPaymentPeriod {
+  _id: string;
+  frequency: ContributionFrequency;
+  periodYear: number;
+  periodNumber: number;
+  periodStart?: string;
+  periodEnd?: string;
+  expectedAmount?: number;
+  paidAmount?: number;
+  fineAmount?: number;
+  finePaidAmount?: number;
+  status?: ContributionPeriodStatus;
+}
+
+export interface ContributionPaymentUser {
+  _id: string;
+  name?: string;
+  email?: string;
+}
+
+export interface ContributionPayment {
+  _id: string;
+
+  member: string | ContributionPaymentMember;
+
+  // Null for standalone extra savings.
+  contributionPeriod:
+    | string
+    | ContributionPaymentPeriod
+    | null;
+
+  paymentCategory: ContributionPaymentCategory;
+
+  regularAmount: number;
+  additionalAmount: number;
+  fineAmount: number;
+  totalAmount: number;
+
+  paymentDate: string;
+  paymentMethod: ContributionPaymentMethod;
+
+  transactionReference?: string;
+  note?: string;
+
+  status: ContributionPaymentStatus;
+
+  reversedAt?: string | null;
+  reversedBy?: string | ContributionPaymentUser | null;
+  reversalReason?: string;
+
+  createdBy?: string | ContributionPaymentUser;
+
+  dataScope?: "live" | "demo";
+  createdAt?: string;
+  updatedAt?: string;
+
+  isReversed?: boolean;
+}
+
+// Regular payment is linked to a contribution period.
+export interface RegularContributionPaymentPayload {
+  periodId: string;
+  amount: number;
+  paymentCategory: "regular";
+  paymentDate?: string;
+  paymentMethod?: ContributionPaymentMethod;
+  transactionReference?: string;
+  note?: string;
+}
+
+// Standalone Half-yearly Extra or Yearly Extra.
+export interface ExtraSavingsPaymentPayload {
+  memberId: string;
+  amount: number;
+  paymentCategory:
+    | "half_yearly_extra"
+    | "yearly_extra";
+  paymentDate?: string;
+  paymentMethod?: ContributionPaymentMethod;
+  transactionReference?: string;
+  note?: string;
+}
+
+export type CreateContributionPaymentPayload =
+  | RegularContributionPaymentPayload
+  | ExtraSavingsPaymentPayload;
+
+export interface ContributionPaymentQuery {
+  memberId?: string;
+  periodId?: string;
+  paymentCategory?: ContributionPaymentCategory;
+  status?: ContributionPaymentStatus;
+}
+
+export interface ContributionPaymentsResponse {
+  success: boolean;
+  count: number;
+  payments: ContributionPayment[];
+}
+
+export interface ContributionPaymentResponse {
+  success: boolean;
+  message?: string;
+  payment: ContributionPayment;
+}
+
+export interface ReverseContributionPaymentPayload {
+  reason: string;
+}
+
+// --------------------------------------------------
+// CONTRIBUTION PERIOD API
 // --------------------------------------------------
 
 /**
@@ -132,7 +267,6 @@ export const getAllContributionPeriods = async (
 
 /**
  * Get the logged-in member's contribution periods.
- * Backend /my endpoint supports the year filter only.
  */
 export const getMyContributionPeriods = async (
   params: Pick<ContributionPeriodQuery, "year"> = {}
@@ -146,7 +280,6 @@ export const getMyContributionPeriods = async (
 
 /**
  * Generate contribution periods for a selected year.
- * The backend derives each member's frequency from their plan.
  */
 export const generateContributionPeriods = async (
   payload: GeneratePeriodsPayload
@@ -169,6 +302,73 @@ export const getContributionPeriodById = async (
 ): Promise<ContributionPeriodResponse> => {
   const response = await api.get(
     `/contribution-periods/${id}`
+  );
+
+  return response.data;
+};
+
+// --------------------------------------------------
+// CONTRIBUTION PAYMENT API
+// --------------------------------------------------
+
+/**
+ * Record a regular period-linked payment or standalone
+ * Half-yearly Extra / Yearly Extra savings payment.
+ *
+ * The backend calculates the allocation automatically.
+ */
+export const createContributionPayment = async (
+  payload: CreateContributionPaymentPayload
+): Promise<ContributionPaymentResponse> => {
+  assertWritable();
+
+  const response = await api.post(
+    "/contribution-payments",
+    payload
+  );
+
+  return response.data;
+};
+
+/**
+ * Get all contribution payments.
+ * Admin endpoint supports member, period, category and status filters.
+ */
+export const getAllContributionPayments = async (
+  params: ContributionPaymentQuery = {}
+): Promise<ContributionPaymentsResponse> => {
+  const response = await api.get(
+    "/contribution-payments",
+    { params }
+  );
+
+  return response.data;
+};
+
+/**
+ * Get the logged-in member's payment history.
+ */
+export const getMyContributionPayments =
+  async (): Promise<ContributionPaymentsResponse> => {
+    const response = await api.get(
+      "/contribution-payments/my"
+    );
+
+    return response.data;
+  };
+
+/**
+ * Reverse a posted contribution payment.
+ */
+export const reverseContributionPayment = async (
+  id: string,
+  payload: ReverseContributionPaymentPayload
+): Promise<ContributionPaymentResponse> => {
+  assertWritable();
+
+  const response = await api.patch(
+    `/contribution-payments/${id}/reverse`,
+    payload
   );
 
   return response.data;
@@ -217,6 +417,42 @@ export const formatContributionPeriodStatus = (
   };
 
   return labels[status] ?? status;
+};
+
+export const formatContributionPaymentCategory = (
+  category: ContributionPaymentCategory
+): string => {
+  const labels: Record<ContributionPaymentCategory, string> = {
+    regular: "Regular Contribution",
+    half_yearly_extra: "Half-yearly Extra",
+    yearly_extra: "Yearly Extra",
+  };
+
+  return labels[category] ?? category;
+};
+
+export const formatContributionPaymentStatus = (
+  status: ContributionPaymentStatus
+): string => {
+  const labels: Record<ContributionPaymentStatus, string> = {
+    posted: "Posted",
+    reversed: "Reversed",
+  };
+
+  return labels[status] ?? status;
+};
+
+export const formatContributionPaymentMethod = (
+  method: ContributionPaymentMethod
+): string => {
+  const labels: Record<ContributionPaymentMethod, string> = {
+    cash: "Cash",
+    bank: "Bank",
+    mobile_banking: "Mobile Banking",
+    other: "Other",
+  };
+
+  return labels[method] ?? method;
 };
 
 /**
