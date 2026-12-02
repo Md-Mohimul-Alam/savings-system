@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 const { randomUUID } = require("crypto");
 
@@ -11,6 +12,12 @@ const PERSONAL_FIELDS = [
   "address",
   "nidNumber",
   "passportNumber",
+];
+
+const CONTRIBUTION_FREQUENCIES = [
+  "monthly",
+  "half_yearly",
+  "yearly",
 ];
 
 // --------------------------------------------------
@@ -113,6 +120,199 @@ const validateMonthlyContribution = (value) => {
   }
 
   return amount;
+};
+
+const validateFrequency = (value, label = "Contribution frequency") => {
+  if (!CONTRIBUTION_FREQUENCIES.includes(value)) {
+    fail(
+      `${label} must be monthly, half_yearly, or yearly`
+    );
+  }
+
+  return value;
+};
+
+const validateEffectiveDate = (value, label) => {
+  if (typeof value !== "string" || !value.trim()) {
+    fail(`${label} must be a valid date string`);
+  }
+
+  // Accept YYYY-MM-DD or a valid ISO date string.
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    fail(`${label} must be a valid date`);
+  }
+
+  return date;
+};
+
+const getDateOnly = (date) => {
+  const parsed = new Date(date);
+
+  return Date.UTC(
+    parsed.getUTCFullYear(),
+    parsed.getUTCMonth(),
+    parsed.getUTCDate()
+  );
+};
+
+const validateContributionPlan = (member, body) => {
+  const planFields = [
+    "contributionFrequency",
+    "contributionPlanEffectiveFrom",
+    "pendingContributionFrequency",
+    "pendingContributionEffectiveFrom",
+  ];
+
+  const hasPlanUpdate = planFields.some(
+    (field) => body[field] !== undefined
+  );
+
+  if (!hasPlanUpdate) {
+    return;
+  }
+
+  const currentFrequency =
+    body.contributionFrequency !== undefined
+      ? validateFrequency(body.contributionFrequency)
+      : member.contributionFrequency || "monthly";
+
+  const currentEffectiveDate =
+    body.contributionPlanEffectiveFrom !== undefined
+      ? validateEffectiveDate(
+          body.contributionPlanEffectiveFrom,
+          "Contribution plan effective date"
+        )
+      : member.contributionPlanEffectiveFrom || member.joinDate || new Date();
+
+  const pendingFrequency =
+    body.pendingContributionFrequency !== undefined
+      ? body.pendingContributionFrequency
+      : member.pendingContributionFrequency;
+
+  const pendingEffectiveDate =
+    body.pendingContributionEffectiveFrom !== undefined
+      ? body.pendingContributionEffectiveFrom
+      : member.pendingContributionEffectiveFrom;
+
+  const pendingFrequencyProvided =
+    body.pendingContributionFrequency !== undefined;
+
+  const pendingDateProvided =
+    body.pendingContributionEffectiveFrom !== undefined;
+
+  // Validate the current plan.
+  if (body.contributionFrequency !== undefined) {
+    member.contributionFrequency = currentFrequency;
+  }
+
+  if (body.contributionPlanEffectiveFrom !== undefined) {
+    member.contributionPlanEffectiveFrom =
+      currentEffectiveDate;
+  }
+
+  // Pending frequency and effective date must always be paired.
+  if (
+    (pendingFrequencyProvided && !pendingDateProvided &&
+      !pendingEffectiveDate) ||
+    (!pendingFrequencyProvided && pendingDateProvided &&
+      !pendingFrequency)
+  ) {
+    fail(
+      "Pending contribution frequency and effective date must be provided together"
+    );
+  }
+
+  if (
+    pendingFrequencyProvided &&
+    pendingDateProvided
+  ) {
+    if (
+      pendingFrequency === null ||
+      pendingFrequency === ""
+    ) {
+      fail("Pending contribution frequency is required");
+    }
+
+    if (
+      pendingEffectiveDate === null ||
+      pendingEffectiveDate === ""
+    ) {
+      fail("Pending contribution effective date is required");
+    }
+  }
+
+  if (
+    pendingFrequencyProvided &&
+    !pendingDateProvided &&
+    pendingFrequency !== null &&
+    pendingFrequency !== "" &&
+    !pendingEffectiveDate
+  ) {
+    fail(
+      "Pending contribution effective date is required"
+    );
+  }
+
+  if (
+    pendingDateProvided &&
+    !pendingFrequency
+  ) {
+    fail(
+      "Pending contribution frequency is required"
+    );
+  }
+
+  if (
+    pendingFrequencyProvided &&
+    pendingDateProvided
+  ) {
+    if (
+      pendingFrequency === null ||
+      pendingFrequency === ""
+    ) {
+      if (
+        pendingEffectiveDate !== null &&
+        pendingEffectiveDate !== ""
+      ) {
+        fail(
+          "Clear both pending contribution fields together"
+        );
+      }
+
+      member.pendingContributionFrequency = undefined;
+      member.pendingContributionEffectiveFrom = undefined;
+      return;
+    }
+
+    const validatedPendingFrequency =
+      validateFrequency(
+        pendingFrequency,
+        "Pending contribution frequency"
+      );
+
+    const validatedPendingDate =
+      validateEffectiveDate(
+        pendingEffectiveDate,
+        "Pending contribution effective date"
+      );
+
+    if (
+      getDateOnly(validatedPendingDate) <=
+      getDateOnly(currentEffectiveDate)
+    ) {
+      fail(
+        "Pending contribution effective date must be after the current plan effective date"
+      );
+    }
+
+    member.pendingContributionFrequency =
+      validatedPendingFrequency;
+
+    member.pendingContributionEffectiveFrom =
+      validatedPendingDate;
+  }
 };
 
 const generateMemberCode = () =>
@@ -282,12 +482,6 @@ const getMemberById = handler(true, async (req, res) => {
 // --------------------------------------------------
 // APPROVE USER
 // ADMIN
-//
-// body.memberId supplied:
-// Link account to an existing unregistered member.
-//
-// body.memberId omitted:
-// Create a new member profile.
 // --------------------------------------------------
 
 const approveUser = handler(true, async (req, res) => {
@@ -372,7 +566,6 @@ const approveUser = handler(true, async (req, res) => {
           setName(member, user.name);
         }
 
-        // Only explicitly supplied fields replace existing data.
         applyPersonalFields(member, body);
       } else {
         member = new Member({
@@ -484,6 +677,8 @@ const updateMember = handler(true, async (req, res) => {
       );
   }
 
+  validateContributionPlan(member, body);
+
   if (body.membershipStatus !== undefined) {
     if (
       !["active", "inactive"].includes(
@@ -590,9 +785,6 @@ const updateMyMemberProfile = handler(
 // --------------------------------------------------
 // DELETE MEMBER
 // ADMIN
-//
-// Keep the route export, but prevent deletion of
-// financial profiles and their historical references.
 // --------------------------------------------------
 
 const deleteMember = handler(true, async (req, res) => {
