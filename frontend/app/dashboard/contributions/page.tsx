@@ -382,6 +382,11 @@ export default function ContributionsPage() {
   const [extraNote, setExtraNote] =
     useState("");
 
+  const [quickExtraCategory, setQuickExtraCategory] =
+    useState<ContributionPaymentCategory>(
+      "half_yearly_extra"
+    );
+
   const [reversingId, setReversingId] =
     useState<string | null>(null);
 
@@ -728,8 +733,6 @@ export default function ContributionsPage() {
         )
       );
 
-      // Refresh before another attempt if
-      // the request outcome is uncertain.
       await loadData();
     } finally {
       if (!saved) resetForm();
@@ -770,97 +773,104 @@ export default function ContributionsPage() {
   };
 
   const handleExtraSubmit = async (
-  event: FormEvent<HTMLFormElement>
-) => {
-  event.preventDefault();
+    event: FormEvent<HTMLFormElement>,
+    category: ContributionPaymentCategory = extraCategory
+  ) => {
+    event.preventDefault();
 
-  if (busy.current || disabled) return;
+    if (busy.current || disabled) return;
 
-  setError("");
-  setSuccess("");
+    setError("");
+    setSuccess("");
 
-  if (!extraMemberId) {
-    return setError("Select a member.");
-  }
-
-  if (
-    !validMoney(extraAmount) ||
-    Number(extraAmount) <= 0
-  ) {
-    return setError(
-      "Enter a valid amount greater than zero."
-    );
-  }
-
-  if (
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(
-      extraDate
-    )
-  ) {
-    return setError(
-      "Enter the actual payment date and time."
-    );
-  }
-
-  const date = new Date(
-    `${extraDate}:00+06:00`
-  );
-
-  if (
-    Number.isNaN(date.getTime()) ||
-    date.getTime() > Date.now()
-  ) {
-    return setError(
-      "Payment date must be valid and cannot be in the future."
-    );
-  }
-
-  busy.current = true;
-  setSubmitting(true);
-
-  try {
-    const commonPayload = {
-      memberId: extraMemberId,
-      amount: Number(extraAmount),
-      paymentDate: date.toISOString(),
-      paymentMethod: extraMethod,
-      transactionReference: extraReference.trim(),
-      note: extraNote.trim(),
-    };
-
-    if (activeTab === "half_yearly_extra") {
-      await createContributionPayment({
-        ...commonPayload,
-        paymentCategory: "half_yearly_extra",
-      });
-    } else {
-      await createContributionPayment({
-        ...commonPayload,
-        paymentCategory: "yearly_extra",
-      });
+    if (!extraMemberId) {
+      return setError("Select a member.");
     }
 
-    resetExtraForm();
+    if (
+      !validMoney(extraAmount) ||
+      Number(extraAmount) <= 0
+    ) {
+      return setError(
+        "Enter a valid amount greater than zero."
+      );
+    }
 
-    setSuccess(
-      "Extra contribution saved successfully. Member savings have been updated."
-    );
-
-    await loadData();
-  } catch (err) {
-    setError(
-      errorMessage(
-        err,
-        "Failed to save extra contribution"
+    if (
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(
+        extraDate
       )
+    ) {
+      return setError(
+        "Enter the actual payment date and time."
+      );
+    }
+
+    const date = new Date(
+      `${extraDate}:00+06:00`
     );
 
-    await loadData();
-  } finally {
-    setSubmitting(false);
-    busy.current = false;
-  }
-};
+    if (
+      Number.isNaN(date.getTime()) ||
+      date.getTime() > Date.now()
+    ) {
+      return setError(
+        "Payment date must be valid and cannot be in the future."
+      );
+    }
+
+    busy.current = true;
+    setSubmitting(true);
+
+    try {
+      const commonPayload = {
+        memberId: extraMemberId,
+        amount: Number(extraAmount),
+        paymentDate: date.toISOString(),
+        paymentMethod: extraMethod,
+        transactionReference: extraReference.trim(),
+        note: extraNote.trim(),
+      };
+
+      // Keep the category explicit so TypeScript
+      // can correctly resolve the API input union.
+      if (category === "half_yearly_extra") {
+        await createContributionPayment({
+          ...commonPayload,
+          paymentCategory: "half_yearly_extra",
+        });
+      } else if (category === "yearly_extra") {
+        await createContributionPayment({
+          ...commonPayload,
+          paymentCategory: "yearly_extra",
+        });
+      } else {
+        throw new Error(
+          "Invalid additional savings category."
+        );
+      }
+
+      resetExtraForm();
+
+      setSuccess(
+        "Additional savings saved successfully. Member savings have been updated."
+      );
+
+      await loadData();
+    } catch (err) {
+      setError(
+        errorMessage(
+          err,
+          "Failed to save additional contribution"
+        )
+      );
+
+      await loadData();
+    } finally {
+      setSubmitting(false);
+      busy.current = false;
+    }
+  };
 
   const handleReverseExtraPayment = async (
     payment: ContributionPayment
@@ -1399,6 +1409,226 @@ export default function ContributionsPage() {
             </fieldset>
           </form>
 
+          {/* QUICK ADDITIONAL SAVINGS */}
+
+          <form
+            onSubmit={(event) =>
+              handleExtraSubmit(
+                event,
+                quickExtraCategory
+              )
+            }
+            className="rounded-xl border border-blue-200 bg-blue-50/40 p-6"
+          >
+            <div className="mb-5">
+              <h2 className="text-xl font-semibold text-gray-900">
+                Additional Savings
+              </h2>
+
+              <p className="mt-2 text-sm text-gray-600">
+                Record extra money received from a member
+                after their regular monthly contribution.
+                Enter any amount. This payment is added
+                directly to personal savings and does not
+                affect monthly dues or fines.
+              </p>
+            </div>
+
+            <fieldset
+              disabled={disabled}
+              className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"
+            >
+
+              {/* CATEGORY */}
+
+              <label className="space-y-2 text-sm font-medium">
+                <span>Additional payment category</span>
+
+                <select
+                  value={quickExtraCategory}
+                  onChange={(event) =>
+                    setQuickExtraCategory(
+                      event.target.value as ContributionPaymentCategory
+                    )
+                  }
+                  className={inputClass}
+                >
+                  <option value="half_yearly_extra">
+                    Half-yearly Extra
+                  </option>
+
+                  <option value="yearly_extra">
+                    Yearly Extra
+                  </option>
+                </select>
+              </label>
+
+              {/* MEMBER */}
+
+              <label className="space-y-2 text-sm font-medium">
+                <span>Member</span>
+
+                <select
+                  required
+                  value={extraMemberId}
+                  onChange={(event) =>
+                    setExtraMemberId(event.target.value)
+                  }
+                  className={inputClass}
+                >
+                  <option value="">
+                    Select member
+                  </option>
+
+                  {members.map((member) => (
+                    <option
+                      key={member._id}
+                      value={member._id}
+                    >
+                      {memberName(member)} —{" "}
+                      {member.memberCode}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {/* AMOUNT */}
+
+              <label className="space-y-2 text-sm font-medium">
+                <span>Additional amount (৳)</span>
+
+                <input
+                  required
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={extraAmount}
+                  onChange={(event) =>
+                    setExtraAmount(event.target.value)
+                  }
+                  placeholder="Enter any amount"
+                  className={inputClass}
+                />
+              </label>
+
+              {/* PAYMENT DATE */}
+
+              <label className="space-y-2 text-sm font-medium">
+                <span>
+                  Actual payment date and time —
+                  Bangladesh (UTC+6)
+                </span>
+
+                <input
+                  required
+                  type="datetime-local"
+                  step="60"
+                  value={extraDate}
+                  onChange={(event) =>
+                    setExtraDate(event.target.value)
+                  }
+                  className={inputClass}
+                />
+              </label>
+
+              {/* PAYMENT METHOD */}
+
+              <label className="space-y-2 text-sm font-medium">
+                <span>Payment method</span>
+
+                <select
+                  value={extraMethod}
+                  onChange={(event) =>
+                    setExtraMethod(
+                      event.target.value as ContributionPaymentMethod
+                    )
+                  }
+                  className={inputClass}
+                >
+                  {paymentMethods.map((method) => (
+                    <option
+                      key={method.value}
+                      value={method.value}
+                    >
+                      {method.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {/* REFERENCE */}
+
+              <label className="space-y-2 text-sm font-medium">
+                <span>
+                  Transaction reference (optional)
+                </span>
+
+                <input
+                  type="text"
+                  value={extraReference}
+                  onChange={(event) =>
+                    setExtraReference(event.target.value)
+                  }
+                  placeholder="Transaction ID / reference"
+                  className={inputClass}
+                />
+              </label>
+
+              {/* NOTE */}
+
+              <label className="space-y-2 text-sm font-medium md:col-span-2 xl:col-span-3">
+                <span>Note (optional)</span>
+
+                <textarea
+                  rows={2}
+                  value={extraNote}
+                  onChange={(event) =>
+                    setExtraNote(event.target.value)
+                  }
+                  placeholder="Additional payment details..."
+                  className={inputClass}
+                />
+              </label>
+
+            </fieldset>
+
+            <div className="mt-5 flex flex-wrap gap-3">
+
+              <button
+                type="submit"
+                disabled={
+                  disabled ||
+                  !extraMemberId ||
+                  !validMoney(extraAmount) ||
+                  Number(extraAmount) <= 0
+                }
+                className="rounded-lg bg-blue-700 px-5 py-3 text-white disabled:opacity-50"
+              >
+                {submitting
+                  ? "Saving…"
+                  : "Add Additional Savings"}
+              </button>
+
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={resetExtraForm}
+                className="rounded-lg border bg-white px-5 py-3 disabled:opacity-50"
+              >
+                Clear form
+              </button>
+
+            </div>
+
+            <p className="mt-4 text-xs text-gray-500">
+              This payment is recorded as either
+              Half-yearly Extra or Yearly Extra and appears
+              in the corresponding history tab. It does
+              not settle monthly dues, fines, or
+              contribution periods.
+            </p>
+          </form>
+
           {/* MONTHLY HISTORY */}
 
           <div className="overflow-x-auto rounded-xl border bg-white">
@@ -1789,7 +2019,9 @@ export default function ContributionsPage() {
           {/* EXTRA CONTRIBUTION FORM */}
 
           <form
-            onSubmit={handleExtraSubmit}
+            onSubmit={(event) =>
+              handleExtraSubmit(event, extraCategory)
+            }
             className="rounded-xl border bg-white p-6"
           >
 
@@ -2117,6 +2349,14 @@ export default function ContributionsPage() {
                       const member =
                         getExtraMember(payment);
 
+                      const extraMemberName =
+                        member?.name ||
+                        ("user" in (member || {})
+                          ? member?.user?.name
+                          : undefined) ||
+                        member?.memberCode ||
+                        "Unknown member";
+
                       return (
                         <tr
                           key={payment._id}
@@ -2127,12 +2367,7 @@ export default function ContributionsPage() {
 
                           <td className={cellClass}>
                             <div className="font-medium">
-                              {member?.name ||
-                                ("user" in (member || {})
-                                  ? member?.user?.name
-                                  : undefined) ||
-                                member?.memberCode ||
-                                "Unknown member"}
+                              {extraMemberName}
                             </div>
 
                             <div className="text-gray-500">
