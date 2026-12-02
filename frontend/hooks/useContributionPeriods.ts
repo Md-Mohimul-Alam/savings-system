@@ -14,13 +14,13 @@ import {
   getMyContributionPeriods,
   type ContributionFrequency,
   type ContributionPeriod,
-  type ContributionPeriodQuery,
+  type ContributionPeriodFilters,
   type ContributionPeriodStatus,
-} from "@/lib/api/contributionPeriodApi";
+} from "@/services/contributionPeriodApi";
 
 interface UseContributionPeriodsOptions {
   mode?: "admin" | "member";
-  initialFilters?: ContributionPeriodQuery;
+  initialFilters?: ContributionPeriodFilters;
   enabled?: boolean;
 }
 
@@ -28,8 +28,8 @@ interface UseContributionPeriodsReturn {
   periods: ContributionPeriod[];
   loading: boolean;
   error: string | null;
-  filters: ContributionPeriodQuery;
-  setFilters: Dispatch<SetStateAction<ContributionPeriodQuery>>;
+  filters: ContributionPeriodFilters;
+  setFilters: Dispatch<SetStateAction<ContributionPeriodFilters>>;
   refresh: () => Promise<void>;
   setFrequency: (frequency?: ContributionFrequency) => void;
   setStatus: (status?: ContributionPeriodStatus) => void;
@@ -46,7 +46,7 @@ export function useContributionPeriods({
   const [error, setError] = useState<string | null>(null);
 
   const [filters, setFilters] =
-    useState<ContributionPeriodQuery>(initialFilters);
+    useState<ContributionPeriodFilters>(initialFilters);
 
   const fetchPeriods = useCallback(async (): Promise<void> => {
     if (!enabled) {

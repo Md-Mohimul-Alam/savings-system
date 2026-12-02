@@ -5,11 +5,11 @@ import { useState } from "react";
 
 import {
   generateContributionPeriods,
-  type GeneratePeriodsResponse,
-} from "@/lib/api/contributionPeriodApi";
+  type GenerateContributionPeriodsResponse,
+} from "@/services/contributionPeriodApi";
 
 interface GenerateContributionPeriodsProps {
-  onSuccess?: (result: GeneratePeriodsResponse) => void;
+  onSuccess?: (result: GenerateContributionPeriodsResponse) => void;
 }
 
 export default function GenerateContributionPeriods({
@@ -20,7 +20,7 @@ export default function GenerateContributionPeriods({
   const [year, setYear] = useState(String(currentYear));
   const [loading, setLoading] = useState(false);
   const [result, setResult] =
-    useState<GeneratePeriodsResponse | null>(null);
+    useState<GenerateContributionPeriodsResponse | null>(null);
   const [error, setError] = useState("");
 
   const handleGenerate = async () => {
@@ -152,25 +152,10 @@ export default function GenerateContributionPeriods({
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <ResultItem
-              label="Year"
-              value={result.year ?? selectedYearFallback(year)}
-            />
-
-            <ResultItem
-              label="Active members"
-              value={result.totalMembers}
-            />
-
-            <ResultItem
-              label="Generated"
-              value={result.generatedCount}
-            />
-
-            <ResultItem
-              label="Skipped"
-              value={result.skippedCount}
-            />
+            <ResultItem label="Year" value={result.year} />
+            <ResultItem label="Active members" value={result.totalMembers} />
+            <ResultItem label="Generated" value={result.generatedCount} />
+            <ResultItem label="Skipped" value={result.skippedCount} />
           </div>
 
           {result.errorCount > 0 && (
@@ -204,10 +189,6 @@ export default function GenerateContributionPeriods({
       </p>
     </section>
   );
-}
-
-function selectedYearFallback(year: string): number {
-  return Number(year);
 }
 
 function ResultItem({

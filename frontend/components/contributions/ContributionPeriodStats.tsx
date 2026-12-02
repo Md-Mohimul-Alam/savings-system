@@ -1,7 +1,7 @@
 
 "use client";
 
-import type { ContributionPeriod } from "@/lib/api/contributionPeriodApi";
+import type { ContributionPeriod } from "@/services/contributionPeriodApi";
 
 interface ContributionPeriodStatsProps {
   periods: ContributionPeriod[];

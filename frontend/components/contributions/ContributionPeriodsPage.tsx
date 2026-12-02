@@ -3,9 +3,7 @@
 
 import { useState } from "react";
 
-import {
-  type ContributionPeriod,
-} from "@/lib/api/contributionPeriodApi";
+import type { ContributionPeriod } from "@/services/contributionPeriodApi";
 
 import { useContributionPeriods } from "@/hooks/useContributionPeriods";
 

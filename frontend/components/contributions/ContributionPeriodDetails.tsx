@@ -1,16 +1,16 @@
 
 "use client";
 
-import type { ContributionPeriod } from "@/lib/api/contributionPeriodApi";
+import type { ContributionPeriod } from "@/services/contributionPeriodApi";
 
 import {
-  formatContributionAmount,
+  formatContributionMoney,
   formatContributionFrequency,
   formatContributionPeriodStatus,
-  getContributionPeriodLabel,
-  getContributionRemainingAmount,
-  getContributionRemainingFine,
-} from "@/lib/api/contributionPeriodApi";
+  formatContributionPeriodLabel,
+  getContributionPeriodRemaining,
+  getContributionPeriodFineRemaining,
+} from "@/services/contributionPeriodApi";
 
 interface ContributionPeriodDetailsProps {
   period: ContributionPeriod | null;
@@ -40,47 +40,40 @@ export default function ContributionPeriodDetails({
   if (!period) return null;
 
   const member =
-    typeof period.member === "object"
-      ? period.member
-      : null;
+    typeof period.member === "object" ? period.member : null;
 
-  const remainingAmount =
-    getContributionRemainingAmount(period);
-
-  const remainingFine =
-    getContributionRemainingFine(period);
-
-  const totalOutstanding =
-    remainingAmount + remainingFine;
+  const remainingAmount = getContributionPeriodRemaining(period);
+  const remainingFine = getContributionPeriodFineRemaining(period);
+  const totalOutstanding = remainingAmount + remainingFine;
 
   const details = [
     {
       label: "Expected Contribution",
-      value: formatContributionAmount(period.expectedAmount),
+      value: formatContributionMoney(period.expectedAmount),
     },
     {
       label: "Contribution Paid",
-      value: formatContributionAmount(period.paidAmount),
+      value: formatContributionMoney(period.paidAmount),
     },
     {
       label: "Remaining Contribution",
-      value: formatContributionAmount(remainingAmount),
+      value: formatContributionMoney(remainingAmount),
     },
     {
       label: "Total Fine",
-      value: formatContributionAmount(period.fineAmount),
+      value: formatContributionMoney(period.fineAmount),
     },
     {
       label: "Fine Paid",
-      value: formatContributionAmount(period.finePaidAmount),
+      value: formatContributionMoney(period.finePaidAmount),
     },
     {
       label: "Remaining Fine",
-      value: formatContributionAmount(remainingFine),
+      value: formatContributionMoney(remainingFine),
     },
     {
       label: "Total Outstanding",
-      value: formatContributionAmount(totalOutstanding),
+      value: formatContributionMoney(totalOutstanding),
     },
   ];
 
@@ -97,7 +90,6 @@ export default function ContributionPeriodDetails({
       }}
     >
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-900">
-        {/* Header */}
         <div className="flex items-start justify-between border-b border-gray-200 p-6 dark:border-gray-800">
           <div>
             <h2
@@ -108,7 +100,7 @@ export default function ContributionPeriodDetails({
             </h2>
 
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              {getContributionPeriodLabel(period)}
+              {formatContributionPeriodLabel(period)}
             </p>
           </div>
 
@@ -145,15 +137,6 @@ export default function ContributionPeriodDetails({
                 </p>
                 <p className="mt-1 font-medium text-gray-900 dark:text-white">
                   {member?.memberCode ?? "—"}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Phone
-                </p>
-                <p className="mt-1 font-medium text-gray-900 dark:text-white">
-                  {member?.phone ?? "—"}
                 </p>
               </div>
 
@@ -301,7 +284,6 @@ export default function ContributionPeriodDetails({
           )}
         </div>
 
-        {/* Footer */}
         <div className="flex justify-end border-t border-gray-200 p-5 dark:border-gray-800">
           <button
             type="button"

@@ -2,13 +2,13 @@
 "use client";
 
 import {
-  formatContributionAmount,
+  formatContributionMoney,
   formatContributionPeriodStatus,
-  getContributionPeriodLabel,
-  getContributionTotalOutstanding,
+  formatContributionPeriodLabel,
+  getContributionPeriodOutstanding,
   type ContributionPeriod,
   type ContributionPeriodStatus,
-} from "@/lib/api/contributionPeriodApi";
+} from "@/services/contributionPeriodApi";
 
 interface ContributionPeriodTableProps {
   periods: ContributionPeriod[];
@@ -80,7 +80,7 @@ export default function ContributionPeriodTable({
                   : null;
 
               const outstanding =
-                getContributionTotalOutstanding(period);
+                getContributionPeriodOutstanding(period);
 
               const status: ContributionPeriodStatus =
                 period.status in statusClasses
@@ -103,7 +103,7 @@ export default function ContributionPeriodTable({
                   </td>
 
                   <td className="px-5 py-4 font-medium text-gray-800 dark:text-gray-200">
-                    {getContributionPeriodLabel(period)}
+                    {formatContributionPeriodLabel(period)}
                   </td>
 
                   <td className="px-5 py-4 capitalize text-gray-600 dark:text-gray-400">
@@ -111,15 +111,15 @@ export default function ContributionPeriodTable({
                   </td>
 
                   <td className="px-5 py-4 text-right tabular-nums text-gray-700 dark:text-gray-300">
-                    {formatContributionAmount(period.expectedAmount)}
+                    {formatContributionMoney(period.expectedAmount)}
                   </td>
 
                   <td className="px-5 py-4 text-right font-medium tabular-nums text-green-700 dark:text-green-400">
-                    {formatContributionAmount(period.paidAmount)}
+                    {formatContributionMoney(period.paidAmount)}
                   </td>
 
                   <td className="px-5 py-4 text-right tabular-nums text-red-600 dark:text-red-400">
-                    {formatContributionAmount(
+                    {formatContributionMoney(
                       Math.max(
                         0,
                         period.fineAmount - period.finePaidAmount
@@ -128,7 +128,7 @@ export default function ContributionPeriodTable({
                   </td>
 
                   <td className="px-5 py-4 text-right font-semibold tabular-nums text-gray-900 dark:text-white">
-                    {formatContributionAmount(outstanding)}
+                    {formatContributionMoney(outstanding)}
                   </td>
 
                   <td className="px-5 py-4">

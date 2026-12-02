@@ -3,14 +3,14 @@
 
 import {
   type ContributionFrequency,
-  type ContributionPeriodQuery,
+  type ContributionPeriodFilters as ContributionPeriodFiltersType,
   type ContributionPeriodStatus,
-} from "@/lib/api/contributionPeriodApi";
+} from "@/services/contributionPeriodApi";
 
 interface ContributionPeriodFiltersProps {
-  filters: ContributionPeriodQuery;
+  filters: ContributionPeriodFiltersType;
   setFilters: React.Dispatch<
-    React.SetStateAction<ContributionPeriodQuery>
+    React.SetStateAction<ContributionPeriodFiltersType>
   >;
 }
 
@@ -26,7 +26,7 @@ export default function ContributionPeriodFilters({
   setFilters,
 }: ContributionPeriodFiltersProps) {
   const updateFilter = (
-    key: keyof ContributionPeriodQuery,
+    key: keyof ContributionPeriodFiltersType,
     value: string | number | undefined
   ) => {
     setFilters((previous) => ({
