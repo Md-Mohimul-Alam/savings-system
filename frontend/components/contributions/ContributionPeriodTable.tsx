@@ -7,6 +7,7 @@ import {
   getContributionPeriodLabel,
   getContributionTotalOutstanding,
   type ContributionPeriod,
+  type ContributionPeriodStatus,
 } from "@/lib/api/contributionPeriodApi";
 
 interface ContributionPeriodTableProps {
@@ -15,7 +16,7 @@ interface ContributionPeriodTableProps {
   onView?: (period: ContributionPeriod) => void;
 }
 
-const statusClasses = {
+const statusClasses: Record<ContributionPeriodStatus, string> = {
   paid: "bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-300",
   partial:
     "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
@@ -41,6 +42,7 @@ export default function ContributionPeriodTable({
         <h3 className="text-base font-semibold text-gray-900 dark:text-white">
           No contribution periods found
         </h3>
+
         <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
           Contribution periods will appear here once they are generated.
         </p>
@@ -62,6 +64,7 @@ export default function ContributionPeriodTable({
               <th className="px-5 py-4 text-right">Fine Due</th>
               <th className="px-5 py-4 text-right">Outstanding</th>
               <th className="px-5 py-4">Status</th>
+
               {onView && (
                 <th className="px-5 py-4 text-right">Action</th>
               )}
@@ -71,12 +74,18 @@ export default function ContributionPeriodTable({
           <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
             {periods.map((period) => {
               const member =
-                typeof period.member === "object"
+                typeof period.member === "object" &&
+                period.member !== null
                   ? period.member
                   : null;
 
               const outstanding =
                 getContributionTotalOutstanding(period);
+
+              const status: ContributionPeriodStatus =
+                period.status in statusClasses
+                  ? period.status
+                  : "due";
 
               return (
                 <tr
@@ -87,6 +96,7 @@ export default function ContributionPeriodTable({
                     <div className="font-medium text-gray-900 dark:text-white">
                       {member?.name ?? "Member"}
                     </div>
+
                     <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                       {member?.memberCode ?? "—"}
                     </div>
@@ -104,7 +114,7 @@ export default function ContributionPeriodTable({
                     {formatContributionAmount(period.expectedAmount)}
                   </td>
 
-                  <td className="px-5 py-4 text-right tabular-nums font-medium text-green-700 dark:text-green-400">
+                  <td className="px-5 py-4 text-right font-medium tabular-nums text-green-700 dark:text-green-400">
                     {formatContributionAmount(period.paidAmount)}
                   </td>
 
@@ -117,15 +127,15 @@ export default function ContributionPeriodTable({
                     )}
                   </td>
 
-                  <td className="px-5 py-4 text-right tabular-nums font-semibold text-gray-900 dark:text-white">
+                  <td className="px-5 py-4 text-right font-semibold tabular-nums text-gray-900 dark:text-white">
                     {formatContributionAmount(outstanding)}
                   </td>
 
                   <td className="px-5 py-4">
                     <span
-                      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusClasses[period.status]}`}
+                      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusClasses[status]}`}
                     >
-                      {formatContributionPeriodStatus(period.status)}
+                      {formatContributionPeriodStatus(status)}
                     </span>
                   </td>
 

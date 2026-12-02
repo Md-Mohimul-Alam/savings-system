@@ -1,7 +1,11 @@
 
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
 
 import {
   getAllContributionPeriods,
@@ -44,7 +48,7 @@ export function useContributionPeriods({
   const [filters, setFilters] =
     useState<ContributionPeriodQuery>(initialFilters);
 
-  const fetchPeriods = useCallback(async () => {
+  const fetchPeriods = useCallback(async (): Promise<void> => {
     if (!enabled) {
       setLoading(false);
       return;
@@ -57,13 +61,11 @@ export function useContributionPeriods({
       const response =
         mode === "admin"
           ? await getAllContributionPeriods(filters)
-          : await getMyContributionPeriods(filters);
+          : await getMyContributionPeriods({
+              year: filters.year,
+            });
 
-      const result = Array.isArray(response)
-        ? response
-        : response?.periods ?? [];
-
-      setPeriods(result);
+      setPeriods(response.periods ?? []);
     } catch (err: unknown) {
       const message =
         err instanceof Error
@@ -82,8 +84,8 @@ export function useContributionPeriods({
   }, [fetchPeriods]);
 
   const setFrequency = useCallback(
-    (frequency?: ContributionFrequency) => {
-      setFilters((previous) => ({
+    (frequency?: ContributionFrequency): void => {
+      setFilters((previous: ContributionPeriodQuery) => ({
         ...previous,
         frequency,
       }));
@@ -92,8 +94,8 @@ export function useContributionPeriods({
   );
 
   const setStatus = useCallback(
-    (status?: ContributionPeriodStatus) => {
-      setFilters((previous) => ({
+    (status?: ContributionPeriodStatus): void => {
+      setFilters((previous: ContributionPeriodQuery) => ({
         ...previous,
         status,
       }));
@@ -101,8 +103,8 @@ export function useContributionPeriods({
     []
   );
 
-  const setYear = useCallback((year?: number) => {
-    setFilters((previous) => ({
+  const setYear = useCallback((year?: number): void => {
+    setFilters((previous: ContributionPeriodQuery) => ({
       ...previous,
       year,
     }));

@@ -1,25 +1,13 @@
+
 "use client";
 
 import Image from "next/image";
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 
-import {
-  useEffect,
-  useState,
-} from "react";
-
-import {
-  usePathname,
-  useRouter,
-} from "next/navigation";
-
-import {
-  getMyNotifications,
-} from "@/services/notificationApi";
-
-import {
-  NOTIFICATION_UPDATED_EVENT,
-} from "@/services/notificationEvents";
+import { getMyNotifications } from "@/services/notificationApi";
+import { NOTIFICATION_UPDATED_EVENT } from "@/services/notificationEvents";
 
 interface SidebarProps {
   open: boolean;
@@ -30,18 +18,10 @@ interface User {
   id: string;
   name: string;
   email: string;
-
-  role:
-    | "admin"
-    | "member";
-
+  role: "admin" | "member";
   status: string;
-
   isDemo?: boolean;
-
-  dataScope?:
-    | "live"
-    | "demo";
+  dataScope?: "live" | "demo";
 }
 
 interface MenuItem {
@@ -53,225 +33,157 @@ interface MenuItem {
 // ADMIN MENU
 // --------------------------------------------------
 
-const adminMenu: MenuItem[] =
-  [
-    {
-      name:
-        "Dashboard",
-      href:
-        "/dashboard",
-    },
-
-    {
-      name:
-        "Members",
-      href:
-        "/dashboard/members",
-    },
-
-    {
-      name:
-        "Contributions",
-      href:
-        "/dashboard/contributions",
-    },
-
-    {
-      name:
-        "Transactions",
-      href:
-        "/dashboard/transactions",
-    },
-    { name: "Loans", href: "/dashboard/loans" },
-
-    {
-      name:
-        "Investments",
-      href:
-        "/dashboard/investments",
-    },
-
-    {
-      name:
-        "Expenses",
-      href:
-        "/dashboard/expenses",
-    },
-
-    {
-      name:
-        "Ownership",
-      href:
-        "/dashboard/ownership",
-    },
-
-    {
-      name:
-        "Profit Distribution",
-      href:
-        "/dashboard/profits",
-    },
-
-    {
-      name:
-        "Join Requests",
-      href:
-        "/dashboard/join-requests",
-    },
-
-    {
-      name:
-        "Exit Requests",
-      href:
-        "/dashboard/exit-requests",
-    },
-
-    {
-      name:
-        "Reports",
-      href:
-        "/dashboard/reports",
-    },
-
-    {
-      name:
-        "Notifications",
-      href:
-        "/dashboard/notifications",
-    },
-
-    {
-      name:
-        "Audit Logs",
-      href:
-        "/dashboard/audit-logs",
-    },
-  ];
+const adminMenu: MenuItem[] = [
+  {
+    name: "Dashboard",
+    href: "/dashboard",
+  },
+  {
+    name: "Members",
+    href: "/dashboard/members",
+  },
+  {
+    name: "Contributions",
+    href: "/dashboard/contributions",
+  },
+  {
+    name: "Contribution Periods",
+    href: "/dashboard/contribution-periods",
+  },
+  {
+    name: "Transactions",
+    href: "/dashboard/transactions",
+  },
+  {
+    name: "Loans",
+    href: "/dashboard/loans",
+  },
+  {
+    name: "Investments",
+    href: "/dashboard/investments",
+  },
+  {
+    name: "Expenses",
+    href: "/dashboard/expenses",
+  },
+  {
+    name: "Ownership",
+    href: "/dashboard/ownership",
+  },
+  {
+    name: "Profit Distribution",
+    href: "/dashboard/profits",
+  },
+  {
+    name: "Join Requests",
+    href: "/dashboard/join-requests",
+  },
+  {
+    name: "Exit Requests",
+    href: "/dashboard/exit-requests",
+  },
+  {
+    name: "Reports",
+    href: "/dashboard/reports",
+  },
+  {
+    name: "Notifications",
+    href: "/dashboard/notifications",
+  },
+  {
+    name: "Audit Logs",
+    href: "/dashboard/audit-logs",
+  },
+];
 
 // --------------------------------------------------
 // MEMBER MENU
 // --------------------------------------------------
 
-const memberMenu: MenuItem[] =
-  [
-    {
-      name:
-        "Dashboard",
-      href:
-        "/dashboard",
-    },
+const memberMenu: MenuItem[] = [
+  {
+    name: "Dashboard",
+    href: "/dashboard",
+  },
+  {
+    name: "My Profile",
+    href: "/dashboard/profile",
+  },
+  {
+    name: "My Contributions",
+    href: "/dashboard/my-contributions",
+  },
+  {
+    name: "My Contribution Periods",
+    href: "/dashboard/contribution-periods",
+  },
+  {
+    name: "Loans",
+    href: "/dashboard/loans",
+  },
+  {
+    name: "My Ownership",
+    href: "/dashboard/my-ownership",
+  },
+  {
+    name: "Investments",
+    href: "/dashboard/investments",
+  },
+  {
+    name: "Exit Request",
+    href: "/dashboard/my-exit-request",
+  },
+  {
+    name: "Notifications",
+    href: "/dashboard/notifications",
+  },
+];
 
-    {
-      name:
-        "My Profile",
-      href:
-        "/dashboard/profile",
-    },
+export default function Sidebar({ open, onClose }: SidebarProps) {
+  const pathname = usePathname();
+  const router = useRouter();
 
-    {
-      name:
-        "My Contributions",
-      href:
-        "/dashboard/my-contributions",
-    },
-    { name: "Loans", href: "/dashboard/loans" },
+  const [user, setUser] = useState<User | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
 
-    {
-      name:
-        "My Ownership",
-      href:
-        "/dashboard/my-ownership",
-    },
-
-    {
-      name:
-        "Investments",
-      href:
-        "/dashboard/investments",
-    },
-
-    {
-      name:
-        "Exit Request",
-      href:
-        "/dashboard/my-exit-request",
-    },
-
-    {
-      name:
-        "Notifications",
-      href:
-        "/dashboard/notifications",
-    },
-  ];
-
-export default function Sidebar({
-  open,
-  onClose,
-}: SidebarProps) {
-  const pathname =
-    usePathname();
-
-  const router =
-    useRouter();
+  // --------------------------------------------------
+  // CLOSE SIDEBAR ON ESCAPE
+  // --------------------------------------------------
 
   useEffect(() => {
     if (!open) return;
+
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        onClose();
+      }
     };
+
     document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
+
+    return () => {
+      document.removeEventListener("keydown", closeOnEscape);
+    };
   }, [open, onClose]);
-
-  const [
-    user,
-    setUser,
-  ] =
-    useState<User | null>(
-      null
-    );
-
-  const [
-    unreadCount,
-    setUnreadCount,
-  ] =
-    useState(0);
 
   // --------------------------------------------------
   // LOAD USER
   // --------------------------------------------------
 
   useEffect(() => {
-    const savedUser =
-      localStorage.getItem(
-        "user"
-      );
+    const savedUser = localStorage.getItem("user");
 
     if (!savedUser) {
+      setUser(null);
       return;
     }
 
     try {
-      const parsedUser: User =
-        JSON.parse(
-          savedUser
-        );
-
-      setUser(
-        parsedUser
-      );
-    } catch (
-      error
-    ) {
-      console.error(
-        "Failed to parse saved user:",
-        error
-      );
-
-      setUser(
-        null
-      );
+      const parsedUser: User = JSON.parse(savedUser);
+      setUser(parsedUser);
+    } catch (error) {
+      console.error("Failed to parse saved user:", error);
+      setUser(null);
     }
   }, []);
 
@@ -280,25 +192,15 @@ export default function Sidebar({
   // --------------------------------------------------
 
   useEffect(() => {
-    const loadNotifications =
-      async () => {
-        try {
-          const data =
-            await getMyNotifications();
+    const loadNotifications = async () => {
+      try {
+        const data = await getMyNotifications();
 
-          setUnreadCount(
-            data.unreadCount ||
-              0
-          );
-        } catch (
-          error
-        ) {
-          console.error(
-            "Failed to load notification count:",
-            error
-          );
-        }
-      };
+        setUnreadCount(data.unreadCount || 0);
+      } catch (error) {
+        console.error("Failed to load notification count:", error);
+      }
+    };
 
     loadNotifications();
 
@@ -320,10 +222,11 @@ export default function Sidebar({
   // --------------------------------------------------
 
   const menuItems =
-    user?.role ===
-    "admin"
+    user?.role === "admin"
       ? adminMenu
-      : user?.role === "member" ? memberMenu : [];
+      : user?.role === "member"
+        ? memberMenu
+        : [];
 
   const isDemo =
     user?.isDemo === true || user?.dataScope === "demo";
@@ -332,35 +235,27 @@ export default function Sidebar({
   // LOGOUT
   // --------------------------------------------------
 
-  const handleLogout =
-    () => {
-      localStorage.removeItem(
-        "token"
-      );
+  const handleLogout = () => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    localStorage.removeItem("isDemo");
 
-      localStorage.removeItem(
-        "user"
-      );
+    router.push("/login");
+  };
 
-      localStorage.removeItem(
-        "isDemo"
-      );
-
-      router.push(
-        "/login"
-      );
-    };
+  // --------------------------------------------------
+  // RENDER
+  // --------------------------------------------------
 
   return (
     <>
       {/* Mobile Overlay */}
+
       {open && (
         <button
           type="button"
           aria-label="Close sidebar overlay"
-          onClick={
-            onClose
-          }
+          onClick={onClose}
           className="fixed inset-0 z-40 bg-black/40 lg:hidden"
         />
       )}
@@ -372,15 +267,11 @@ export default function Sidebar({
           border-r border-gray-200 bg-white
           transition-transform duration-300
           lg:translate-x-0
-          ${
-            open
-              ? "translate-x-0"
-              : "-translate-x-full"
-          }
+          ${open ? "translate-x-0" : "-translate-x-full"}
         `}
       >
-
         {/* Header */}
+
         <div className="shrink-0 border-b border-gray-200 p-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex min-w-0 items-center gap-3">
@@ -388,12 +279,8 @@ export default function Sidebar({
                 <Image
                   src="/logo.png"
                   alt="FAME'S Organization Logo"
-                  width={
-                    44
-                  }
-                  height={
-                    44
-                  }
+                  width={44}
+                  height={44}
                   priority
                   className="h-full w-full object-contain"
                 />
@@ -407,19 +294,16 @@ export default function Sidebar({
                 <p className="mt-0.5 text-xs text-gray-500">
                   {isDemo
                     ? "Demo Admin Portal"
-                    : user?.role ===
-                      "admin"
-                    ? "Admin Portal"
-                    : "Member Portal"}
+                    : user?.role === "admin"
+                      ? "Admin Portal"
+                      : "Member Portal"}
                 </p>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={
-                onClose
-              }
+              onClick={onClose}
               aria-label="Close sidebar"
               className="shrink-0 text-2xl leading-none text-gray-500 transition hover:text-gray-900 focus:text-gray-900 focus:outline-none lg:hidden"
             >
@@ -428,6 +312,7 @@ export default function Sidebar({
           </div>
 
           {/* User */}
+
           {user && (
             <div
               className={`mt-4 rounded-xl border p-3 ${
@@ -439,15 +324,11 @@ export default function Sidebar({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-gray-900">
-                    {
-                      user.name
-                    }
+                    {user.name}
                   </p>
 
                   <p className="mt-1 truncate text-xs text-gray-500">
-                    {
-                      user.email
-                    }
+                    {user.email}
                   </p>
                 </div>
 
@@ -460,15 +341,11 @@ export default function Sidebar({
 
               <div className="mt-2 flex flex-wrap gap-2">
                 <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs font-medium capitalize text-gray-700">
-                  {
-                    user.role
-                  }
+                  {user.role}
                 </span>
 
                 <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium capitalize text-green-700">
-                  {
-                    user.status
-                  }
+                  {user.status}
                 </span>
 
                 {isDemo && (
@@ -482,109 +359,81 @@ export default function Sidebar({
         </div>
 
         {/* Navigation */}
+
         <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-4">
-          {menuItems.map(
-            (
-              item
-            ) => {
-              const active =
-                pathname ===
-                  item.href ||
-                (
-                  item.href !==
-                    "/dashboard" &&
-                  pathname.startsWith(
-                    `${item.href}/`
-                  )
-                );
+          {menuItems.map((item) => {
+            const active =
+              pathname === item.href ||
+              (item.href !== "/dashboard" &&
+                pathname.startsWith(`${item.href}/`));
 
-              const isNotification =
-                item.href ===
-                "/dashboard/notifications";
+            const isNotification =
+              item.href === "/dashboard/notifications";
 
-              return (
-                <Link
-                  key={
-                    item.href
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                onClick={onClose}
+                style={{
+                  color: active ? "#ffffff" : "#374151",
+                }}
+                className={`
+                  group
+                  flex items-center justify-between
+                  rounded-lg px-4 py-3
+                  text-sm font-medium
+                  transition-colors duration-200
+                  outline-none
+                  focus-visible:ring-2
+                  focus-visible:ring-gray-400
+                  focus-visible:ring-offset-2
+                  ${
+                    active
+                      ? "bg-black hover:bg-black focus:bg-black"
+                      : "bg-transparent hover:bg-gray-100 focus:bg-gray-100"
                   }
-                  href={
-                    item.href
-                  }
-                  aria-current={active ? "page" : undefined}
-                  onClick={
-                    onClose
-                  }
+                `}
+              >
+                <span
                   style={{
-                    color:
-                      active
-                        ? "#ffffff"
-                        : "#374151",
+                    color: active ? "#ffffff" : "#374151",
                   }}
-                  className={`
-                    group
-                    flex items-center justify-between
-                    rounded-lg px-4 py-3
-                    text-sm font-medium
-                    transition-colors duration-200
-                    outline-none
-                    focus-visible:ring-2
-                    focus-visible:ring-gray-400
-                    focus-visible:ring-offset-2
-                    ${
-                      active
-                        ? "bg-black hover:bg-black focus:bg-black"
-                        : "bg-transparent hover:bg-gray-100 focus:bg-gray-100"
-                    }
-                  `}
+                  className={
+                    active
+                      ? "text-white"
+                      : "text-gray-700 group-hover:text-gray-900 group-focus:text-gray-900"
+                  }
                 >
-                  <span
-                    style={{
-                      color:
-                        active
-                          ? "#ffffff"
-                          : "#374151",
-                    }}
-                    className={
-                      active
-                        ? "text-white"
-                        : "text-gray-700 group-hover:text-gray-900 group-focus:text-gray-900"
-                    }
-                  >
-                    {
-                      item.name
-                    }
-                  </span>
+                  {item.name}
+                </span>
 
-                  {isNotification &&
-                    unreadCount >
-                      0 && (
-                      <span
-                        className={`
-                          ml-3 flex min-w-6
-                          items-center justify-center
-                          rounded-full
-                          px-2 py-0.5
-                          text-xs font-semibold
-                          ${
-                            active
-                              ? "bg-white text-black"
-                              : "bg-red-500 text-white"
-                          }
-                        `}
-                      >
-                        {unreadCount >
-                        99
-                          ? "99+"
-                          : unreadCount}
-                      </span>
-                    )}
-                </Link>
-              );
-            }
-          )}
+                {isNotification && unreadCount > 0 && (
+                  <span
+                    className={`
+                      ml-3 flex min-w-6
+                      items-center justify-center
+                      rounded-full
+                      px-2 py-0.5
+                      text-xs font-semibold
+                      ${
+                        active
+                          ? "bg-white text-black"
+                          : "bg-red-500 text-white"
+                      }
+                    `}
+                  >
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
         </nav>
 
         {/* Demo Info */}
+
         {isDemo && (
           <div className="mx-4 mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
             <p className="text-xs font-semibold text-amber-900">
@@ -598,12 +447,11 @@ export default function Sidebar({
         )}
 
         {/* Logout */}
+
         <div className="shrink-0 border-t border-gray-200 p-4">
           <button
             type="button"
-            onClick={
-              handleLogout
-            }
+            onClick={handleLogout}
             className="
               w-full rounded-lg
               bg-red-50 px-4 py-3

@@ -2,31 +2,25 @@
 "use client";
 
 import { useState } from "react";
+
 import {
   generateContributionPeriods,
+  type GeneratePeriodsResponse,
 } from "@/lib/api/contributionPeriodApi";
 
-type GenerationResult = {
-  success: boolean;
-  message: string;
-  year?: number;
-  totalMembers?: number;
-  generatedCount?: number;
-  skippedCount?: number;
-  errorCount?: number;
-  errors?: {
-    memberId: string;
-    memberName?: string;
-    message: string;
-  }[];
-};
+interface GenerateContributionPeriodsProps {
+  onSuccess?: (result: GeneratePeriodsResponse) => void;
+}
 
-export default function GenerateContributionPeriods() {
+export default function GenerateContributionPeriods({
+  onSuccess,
+}: GenerateContributionPeriodsProps) {
   const currentYear = new Date().getFullYear();
 
   const [year, setYear] = useState(String(currentYear));
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<GenerationResult | null>(null);
+  const [result, setResult] =
+    useState<GeneratePeriodsResponse | null>(null);
   const [error, setError] = useState("");
 
   const handleGenerate = async () => {
@@ -59,7 +53,8 @@ export default function GenerateContributionPeriods() {
         year: selectedYear,
       });
 
-      setResult(response as GenerationResult);
+      setResult(response);
+      onSuccess?.(response);
     } catch (err: unknown) {
       const message =
         err instanceof Error
@@ -159,33 +154,33 @@ export default function GenerateContributionPeriods() {
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <ResultItem
               label="Year"
-              value={result.year ?? Number(year)}
+              value={result.year ?? selectedYearFallback(year)}
             />
 
             <ResultItem
               label="Active members"
-              value={result.totalMembers ?? 0}
+              value={result.totalMembers}
             />
 
             <ResultItem
               label="Generated"
-              value={result.generatedCount ?? 0}
+              value={result.generatedCount}
             />
 
             <ResultItem
               label="Skipped"
-              value={result.skippedCount ?? 0}
+              value={result.skippedCount}
             />
           </div>
 
-          {(result.errorCount ?? 0) > 0 && (
+          {result.errorCount > 0 && (
             <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
               <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
                 {result.errorCount} member(s) could not be processed.
               </p>
 
               <div className="mt-2 space-y-2">
-                {result.errors?.map((item, index) => (
+                {result.errors.map((item, index) => (
                   <div
                     key={`${item.memberId}-${index}`}
                     className="text-sm text-amber-700 dark:text-amber-400"
@@ -209,6 +204,10 @@ export default function GenerateContributionPeriods() {
       </p>
     </section>
   );
+}
+
+function selectedYearFallback(year: string): number {
+  return Number(year);
 }
 
 function ResultItem({
