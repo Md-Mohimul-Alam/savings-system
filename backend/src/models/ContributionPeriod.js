@@ -255,7 +255,6 @@ contributionPeriodSchema.pre("validate", function () {
         : "due";
 });
 
-module.exports = mongoose.model(
-  "ContributionPeriod",
-  contributionPeriodSchema
-);
+module.exports =
+  mongoose.models.ContributionPeriod ||
+  mongoose.model("ContributionPeriod", contributionPeriodSchema);
