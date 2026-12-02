@@ -1,3 +1,4 @@
+
 const express = require("express");
 const cors = require("cors");
 const cookieParser = require("cookie-parser");
@@ -16,6 +17,8 @@ const {
 const authRoutes = require("./routes/authRoutes");
 const memberRoutes = require("./routes/memberRoutes");
 const contributionRoutes = require("./routes/contributionRoutes");
+const contributionPaymentRoutes = require("./routes/contributionPaymentRoutes");
+const contributionPeriodRoutes = require("./routes/contributionPeriodRoutes");
 const transactionRoutes = require("./routes/transactionRoutes");
 const expenseRoutes = require("./routes/expenseRoutes");
 const investmentRoutes = require("./routes/investmentRoutes");
@@ -60,8 +63,6 @@ if (process.env.FRONTEND_URL) {
 
 const corsOptions = {
   origin: (origin, callback) => {
-    // Allow requests without an Origin header:
-    // curl, Postman, and server-to-server requests.
     if (!origin) {
       return callback(null, true);
     }
@@ -96,7 +97,6 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 
-// Handle preflight before database middleware.
 app.options(/.*/, cors(corsOptions));
 
 // --------------------------------------------------
@@ -115,7 +115,6 @@ app.use(cookieParser());
 
 // --------------------------------------------------
 // HEALTH CHECKS
-// These check API availability, not database readiness.
 // --------------------------------------------------
 
 app.get("/", (req, res) => {
@@ -155,15 +154,18 @@ app.use("/api", async (req, res, next) => {
 
 // --------------------------------------------------
 // API ROUTES
-// Authentication, permissions, and auditing are
-// applied inside their respective route files.
 // --------------------------------------------------
 
 app.use("/api/auth", authRoutes);
 
 app.use("/api/members", memberRoutes);
 
+// Existing monthly contribution records
 app.use("/api/contributions", contributionRoutes);
+
+// New contribution payment and receipt endpoints
+app.use("/api/contribution-payments", contributionPaymentRoutes);
+app.use("/api/contribution-periods",contributionPeriodRoutes);
 
 app.use("/api/transactions", transactionRoutes);
 
@@ -190,7 +192,6 @@ app.use("/api/audit-logs", auditRoutes);
 
 // --------------------------------------------------
 // LOAN ROUTES
-// loanRoutes.js exports a router factory.
 // --------------------------------------------------
 
 app.use(

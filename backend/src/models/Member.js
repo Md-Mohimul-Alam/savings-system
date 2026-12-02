@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const memberSchema = new mongoose.Schema(
@@ -35,10 +36,51 @@ const memberSchema = new mongoose.Schema(
       default: "",
     },
 
+    // Monthly base contribution.
+    // This remains the base rate for all contribution frequencies.
     monthlyContribution: {
       type: Number,
       default: 1000,
       min: 0,
+      validate: {
+        validator(value) {
+          return (
+            Number.isFinite(value) &&
+            Number.isSafeInteger(Math.round(value * 100)) &&
+            Math.abs(value * 100 - Math.round(value * 100)) <= 0.000001
+          );
+        },
+        message: "Monthly contribution must have at most 2 decimal places",
+      },
+    },
+
+    // Individual contribution frequency.
+    // Existing members automatically remain monthly.
+    contributionFrequency: {
+      type: String,
+      enum: ["monthly", "half_yearly", "yearly"],
+      default: "monthly",
+      required: true,
+    },
+
+    // Date from which the current contribution plan applies.
+    // Existing monthly contribution records are not modified.
+    contributionPlanEffectiveFrom: {
+      type: Date,
+      default: Date.now,
+    },
+
+    // A scheduled plan change.
+    // The current plan remains active until the effective date.
+    pendingContributionFrequency: {
+      type: String,
+      enum: ["monthly", "half_yearly", "yearly", null],
+      default: null,
+    },
+
+    pendingContributionEffectiveFrom: {
+      type: Date,
+      default: null,
     },
 
     joinDate: {
@@ -123,11 +165,39 @@ memberSchema.index({
   membershipStatus: 1,
 });
 
+memberSchema.index({
+  dataScope: 1,
+  contributionFrequency: 1,
+});
+
 memberSchema.pre("validate", function () {
   if (!this.user && !this.name?.trim()) {
     this.invalidate(
       "name",
       "Name is required for a member without a login account"
+    );
+  }
+
+  // A pending frequency and its effective date must be supplied together.
+  if (
+    Boolean(this.pendingContributionFrequency) !==
+    Boolean(this.pendingContributionEffectiveFrom)
+  ) {
+    this.invalidate(
+      "pendingContributionEffectiveFrom",
+      "A pending contribution frequency requires an effective date"
+    );
+  }
+
+  if (
+    this.pendingContributionEffectiveFrom &&
+    this.contributionPlanEffectiveFrom &&
+    this.pendingContributionEffectiveFrom <=
+      this.contributionPlanEffectiveFrom
+  ) {
+    this.invalidate(
+      "pendingContributionEffectiveFrom",
+      "The pending plan date must be after the current plan effective date"
     );
   }
 });
