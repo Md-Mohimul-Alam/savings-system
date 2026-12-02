@@ -42,6 +42,7 @@ const allowedOrigins = [
   "http://localhost:3000",
   "http://127.0.0.1:3000",
   "https://fames-org-savings-system.vercel.app",
+  "https://savings-system-api.vercel.app"
 ];
 
 if (process.env.FRONTEND_URL) {
