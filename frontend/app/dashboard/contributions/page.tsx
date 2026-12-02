@@ -2350,12 +2350,13 @@ export default function ContributionsPage() {
                         getExtraMember(payment);
 
                       const extraMemberName =
-                        member?.name ||
-                        ("user" in (member || {})
-                          ? member?.user?.name
-                          : undefined) ||
-                        member?.memberCode ||
-                        "Unknown member";
+                        member &&
+                        "user" in member &&
+                        member.user?.name
+                          ? member.user.name
+                          : member?.name ||
+                            member?.memberCode ||
+                            "Unknown member";
 
                       return (
                         <tr
