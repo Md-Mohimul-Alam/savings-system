@@ -246,18 +246,28 @@ const populatePayment = async (paymentId, dataScope) => {
 // --------------------------------------------------
 // CREATE PAYMENT
 //
-// The frontend sends only:
+// Regular payment:
 // {
 //   periodId,
 //   amount,
-//   paymentDate,
-//   paymentMethod,
-//   transactionReference,
-//   note
+//   paymentCategory: "regular"
 // }
 //
-// The backend calculates the split.
-// Allocation order:
+// Standalone extra savings:
+// {
+//   memberId,
+//   amount,
+//   paymentCategory: "half_yearly_extra"
+// }
+//
+// or:
+// {
+//   memberId,
+//   amount,
+//   paymentCategory: "yearly_extra"
+// }
+//
+// Regular allocation order:
 // 1. Outstanding regular contribution
 // 2. Outstanding assessed fine
 // 3. Additional personal savings
@@ -271,7 +281,9 @@ const addContributionPayment = async (req, res) => {
 
     const allowedFields = [
       "periodId",
+      "memberId",
       "amount",
+      "paymentCategory",
       "paymentDate",
       "paymentMethod",
       "transactionReference",
@@ -285,8 +297,6 @@ const addContributionPayment = async (req, res) => {
     if (unsupported.length) {
       fail(`Unsupported fields: ${unsupported.join(", ")}`);
     }
-
-    validateId(body.periodId, "contribution period ID");
 
     const receivedAmount = money(body.amount, "Payment amount");
 
@@ -323,22 +333,71 @@ const addContributionPayment = async (req, res) => {
       fail("Note must be text");
     }
 
+    const isPeriodPayment = Boolean(body.periodId);
+
+    let paymentCategory;
+
+    if (isPeriodPayment) {
+      validateId(body.periodId, "contribution period ID");
+
+      if (
+        body.paymentCategory !== undefined &&
+        body.paymentCategory !== "regular"
+      ) {
+        fail(
+          "Period-linked payments must use the regular payment category"
+        );
+      }
+
+      if (body.memberId !== undefined) {
+        fail(
+          "Do not provide memberId for a period-linked payment"
+        );
+      }
+
+      paymentCategory = "regular";
+    } else {
+      validateId(body.memberId, "member ID");
+
+      if (
+        !["half_yearly_extra", "yearly_extra"].includes(
+          body.paymentCategory
+        )
+      ) {
+        fail(
+          "Select Half-yearly Extra or Yearly Extra for standalone savings"
+        );
+      }
+
+      paymentCategory = body.paymentCategory;
+    }
+
     let createdPaymentId;
 
     await withCashTransaction(req.dataScope, async (session) => {
-      const period = await ContributionPeriod.findOne({
-        _id: body.periodId,
-        dataScope: req.dataScope,
-      }).session(session);
+      let period = null;
+      let member = null;
 
-      if (!period) {
-        fail("Contribution period not found", 404);
+      if (isPeriodPayment) {
+        period = await ContributionPeriod.findOne({
+          _id: body.periodId,
+          dataScope: req.dataScope,
+        }).session(session);
+
+        if (!period) {
+          fail("Contribution period not found", 404);
+        }
+
+        member = await Member.findOne({
+          _id: period.member,
+          dataScope: req.dataScope,
+        }).session(session);
+      } else {
+        member = await Member.findOne({
+          _id: body.memberId,
+          dataScope: req.dataScope,
+        }).session(session);
       }
-
-      const member = await Member.findOne({
-        _id: period.member,
-        dataScope: req.dataScope,
-      }).session(session);
 
       if (!member) {
         fail("Member not found", 404);
@@ -348,62 +407,83 @@ const addContributionPayment = async (req, res) => {
         fail("Only active members can make payments", 409);
       }
 
-      const expected = money(
-        period.expectedAmount,
-        "Expected contribution"
-      );
+      let regularPaisa = 0;
+      let finePaisa = 0;
+      let additionalPaisa = 0;
 
-      const alreadyPaid = money(
-        period.paidAmount,
-        "Already paid amount"
-      );
+      if (isPeriodPayment) {
+        const expected = money(
+          period.expectedAmount,
+          "Expected contribution"
+        );
 
-      const assessedFine = money(
-        period.fineAmount,
-        "Assessed fine"
-      );
+        const alreadyPaid = money(
+          period.paidAmount,
+          "Already paid amount"
+        );
 
-      const fineAlreadyPaid = money(
-        period.finePaidAmount,
-        "Fine already paid"
-      );
+        const assessedFine = money(
+          period.fineAmount,
+          "Assessed fine"
+        );
 
-      const remainingRegularPaisa = Math.max(
-        0,
-        toPaisa(expected) - toPaisa(alreadyPaid)
-      );
+        const fineAlreadyPaid = money(
+          period.finePaidAmount,
+          "Fine already paid"
+        );
 
-      const remainingFinePaisa = Math.max(
-        0,
-        toPaisa(assessedFine) - toPaisa(fineAlreadyPaid)
-      );
+        const remainingRegularPaisa = Math.max(
+          0,
+          toPaisa(expected) - toPaisa(alreadyPaid)
+        );
 
-      const receivedPaisa = toPaisa(receivedAmount);
+        const remainingFinePaisa = Math.max(
+          0,
+          toPaisa(assessedFine) - toPaisa(fineAlreadyPaid)
+        );
 
-      // Allocate regular contribution first.
-      const regularPaisa = Math.min(
-        receivedPaisa,
-        remainingRegularPaisa
-      );
+        const receivedPaisa = toPaisa(receivedAmount);
 
-      // Then collect any assessed fine.
-      const afterRegularPaisa =
-        receivedPaisa - regularPaisa;
+        // Allocate to regular contribution first.
+        regularPaisa = Math.min(
+          receivedPaisa,
+          remainingRegularPaisa
+        );
 
-      const finePaisa = Math.min(
-        afterRegularPaisa,
-        remainingFinePaisa
-      );
+        // Allocate to assessed fine second.
+        const afterRegularPaisa =
+          receivedPaisa - regularPaisa;
 
-      // Anything left becomes additional personal savings.
-      const additionalPaisa =
-        afterRegularPaisa - finePaisa;
+        finePaisa = Math.min(
+          afterRegularPaisa,
+          remainingFinePaisa
+        );
 
-      const nextRegularPaisa =
-        toPaisa(alreadyPaid) + regularPaisa;
+        // Remaining amount becomes additional personal savings.
+        additionalPaisa =
+          afterRegularPaisa - finePaisa;
 
-      const nextFinePaisa =
-        toPaisa(fineAlreadyPaid) + finePaisa;
+        const nextRegularPaisa =
+          toPaisa(alreadyPaid) + regularPaisa;
+
+        const nextFinePaisa =
+          toPaisa(fineAlreadyPaid) + finePaisa;
+
+        period.paidAmount = fromPaisa(nextRegularPaisa);
+        period.finePaidAmount = fromPaisa(nextFinePaisa);
+
+        if (finePaisa > 0 && !period.finePaymentDate) {
+          period.finePaymentDate = paymentDate;
+        }
+
+        if (regularPaisa > 0 && !period.paymentDate) {
+          period.paymentDate = paymentDate;
+        }
+      } else {
+        // Standalone extra savings:
+        // no period allocation and no fine allocation.
+        additionalPaisa = toPaisa(receivedAmount);
+      }
 
       const currentMemberSavings = money(
         member.totalContribution ?? 0,
@@ -421,7 +501,8 @@ const addContributionPayment = async (req, res) => {
 
       const payment = new ContributionPayment({
         member: member._id,
-        contributionPeriod: period._id,
+        contributionPeriod: period?._id || null,
+        paymentCategory,
         regularAmount: fromPaisa(regularPaisa),
         additionalAmount: fromPaisa(additionalPaisa),
         fineAmount: fromPaisa(finePaisa),
@@ -438,22 +519,11 @@ const addContributionPayment = async (req, res) => {
 
       await payment.save({ session });
 
-      // Update the contribution period.
-      period.paidAmount = fromPaisa(nextRegularPaisa);
-      period.finePaidAmount = fromPaisa(nextFinePaisa);
-
-      if (finePaisa > 0 && !period.finePaymentDate) {
-        period.finePaymentDate = paymentDate;
+      if (period) {
+        await period.save({ session });
       }
 
-      if (regularPaisa > 0 && !period.paymentDate) {
-        period.paymentDate = paymentDate;
-      }
-
-      await period.save({ session });
-
-      // Update only personal savings.
-      // Fine money is deliberately excluded.
+      // Fine is excluded from member personal savings.
       member.totalContribution =
         fromPaisa(nextMemberSavingsPaisa);
 
@@ -461,6 +531,17 @@ const addContributionPayment = async (req, res) => {
 
       const savingsPaisa =
         regularPaisa + additionalPaisa;
+
+      let description;
+
+      if (paymentCategory === "half_yearly_extra") {
+        description = "Half-yearly extra savings";
+      } else if (paymentCategory === "yearly_extra") {
+        description = "Yearly extra savings";
+      } else {
+        description =
+          `Contribution payment: regular ৳${fromPaisa(regularPaisa)}, additional savings ৳${fromPaisa(additionalPaisa)}`;
+      }
 
       await createLedgerEntry({
         req,
@@ -470,9 +551,7 @@ const addContributionPayment = async (req, res) => {
         type: "CONTRIBUTION",
         direction: "IN",
         amountPaisa: savingsPaisa,
-        description:
-          `Contribution payment: regular ৳${fromPaisa(regularPaisa)}, ` +
-          `additional savings ৳${fromPaisa(additionalPaisa)}`,
+        description,
       });
 
       await createLedgerEntry({
@@ -529,6 +608,20 @@ const getAllContributionPayments = async (req, res) => {
     if (req.query.periodId !== undefined) {
       validateId(req.query.periodId, "period ID");
       filter.contributionPeriod = req.query.periodId;
+    }
+
+    if (req.query.paymentCategory !== undefined) {
+      if (
+        ![
+          "regular",
+          "half_yearly_extra",
+          "yearly_extra",
+        ].includes(req.query.paymentCategory)
+      ) {
+        fail("Invalid payment category");
+      }
+
+      filter.paymentCategory = req.query.paymentCategory;
     }
 
     if (req.query.status !== undefined) {
@@ -610,10 +703,9 @@ const getMyContributionPayments = async (req, res) => {
 // --------------------------------------------------
 // REVERSE PAYMENT
 //
-// Reversals:
-// - Never delete the original receipt.
-// - Reduce personal savings by regular + additional.
-// - Reduce the period's regular payment and fine payment.
+// - Preserve the original receipt.
+// - Reduce member personal savings.
+// - Update period balances only when a period exists.
 // - Create OUT ledger entries.
 // - Require sufficient available cash.
 // --------------------------------------------------
@@ -645,19 +737,6 @@ const reverseContributionPayment = async (req, res) => {
         fail("This payment has already been reversed", 409);
       }
 
-      const period = await ContributionPeriod.findOne({
-        _id: payment.contributionPeriod,
-        member: payment.member,
-        dataScope: req.dataScope,
-      }).session(session);
-
-      if (!period) {
-        fail(
-          "The related contribution period was not found. Reconcile before reversal.",
-          409
-        );
-      }
-
       const member = await Member.findOne({
         _id: payment.member,
         dataScope: req.dataScope,
@@ -667,15 +746,33 @@ const reverseContributionPayment = async (req, res) => {
         fail("Member not found", 404);
       }
 
+      let period = null;
+
+      // Standalone extra savings have no contribution period.
+      if (payment.contributionPeriod) {
+        period = await ContributionPeriod.findOne({
+          _id: payment.contributionPeriod,
+          member: payment.member,
+          dataScope: req.dataScope,
+        }).session(session);
+
+        if (!period) {
+          fail(
+            "The related contribution period was not found. Reconcile before reversal.",
+            409
+          );
+        }
+      }
+
       const regularPaisa = toPaisa(payment.regularAmount);
       const additionalPaisa = toPaisa(payment.additionalAmount);
       const finePaisa = toPaisa(payment.fineAmount);
 
-      const savingsPaisa = regularPaisa + additionalPaisa;
-      const totalPaisa = savingsPaisa + finePaisa;
+      const savingsPaisa =
+        regularPaisa + additionalPaisa;
 
-      const currentPeriodPaid = toPaisa(period.paidAmount);
-      const currentPeriodFinePaid = toPaisa(period.finePaidAmount);
+      const totalPaisa =
+        savingsPaisa + finePaisa;
 
       const currentMemberSavings = toPaisa(
         money(
@@ -684,15 +781,39 @@ const reverseContributionPayment = async (req, res) => {
         )
       );
 
-      if (
-        currentPeriodPaid < regularPaisa ||
-        currentPeriodFinePaid < finePaisa ||
-        currentMemberSavings < savingsPaisa
-      ) {
+      if (currentMemberSavings < savingsPaisa) {
         fail(
-          "The related balances no longer support this reversal. Reconcile the records first.",
+          "Member savings no longer support this reversal. Reconcile the records first.",
           409
         );
+      }
+
+      if (period) {
+        const currentPeriodPaid = toPaisa(period.paidAmount);
+
+        const currentPeriodFinePaid = toPaisa(
+          period.finePaidAmount
+        );
+
+        if (
+          currentPeriodPaid < regularPaisa ||
+          currentPeriodFinePaid < finePaisa
+        ) {
+          fail(
+            "The related period balances no longer support this reversal. Reconcile the records first.",
+            409
+          );
+        }
+
+        period.paidAmount = fromPaisa(
+          currentPeriodPaid - regularPaisa
+        );
+
+        period.finePaidAmount = fromPaisa(
+          currentPeriodFinePaid - finePaisa
+        );
+
+        await period.save({ session });
       }
 
       await checkAvailableCash(
@@ -701,22 +822,14 @@ const reverseContributionPayment = async (req, res) => {
         session
       );
 
-      period.paidAmount = fromPaisa(
-        currentPeriodPaid - regularPaisa
-      );
-
-      period.finePaidAmount = fromPaisa(
-        currentPeriodFinePaid - finePaisa
-      );
-
-      await period.save({ session });
-
+      // Reduce member personal savings.
       member.totalContribution = fromPaisa(
         currentMemberSavings - savingsPaisa
       );
 
       await member.save({ session });
 
+      // Preserve the original receipt and mark it reversed.
       payment.status = "reversed";
       payment.reversedAt = new Date();
       payment.reversedBy = req.user._id;
@@ -724,6 +837,7 @@ const reverseContributionPayment = async (req, res) => {
 
       await payment.save({ session });
 
+      // Reverse savings.
       await createLedgerEntry({
         req,
         session,
@@ -736,6 +850,7 @@ const reverseContributionPayment = async (req, res) => {
           `Reversal of contribution payment. Reason: ${reason.trim()}`,
       });
 
+      // Reverse fine separately.
       await createLedgerEntry({
         req,
         session,

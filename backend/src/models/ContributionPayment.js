@@ -32,6 +32,16 @@ const moneyField = (defaultValue = 0) => ({
 const toPaisa = (value) => Math.round(value * 100);
 
 // --------------------------------------------------
+// PAYMENT CATEGORIES
+// --------------------------------------------------
+
+const PAYMENT_CATEGORIES = [
+  "regular",
+  "half_yearly_extra",
+  "yearly_extra",
+];
+
+// --------------------------------------------------
 // SCHEMA
 // --------------------------------------------------
 
@@ -44,25 +54,35 @@ const contributionPaymentSchema = new mongoose.Schema(
       index: true,
     },
 
+    // Required for regular payments only.
+    // Standalone extra savings payments have no period.
     contributionPeriod: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "ContributionPeriod",
-      required: true,
+      default: null,
+      required: function () {
+        return (this.paymentCategory || "regular") === "regular";
+      },
       index: true,
     },
 
-    // Regular contribution allocated to this period.
+    paymentCategory: {
+      type: String,
+      enum: PAYMENT_CATEGORIES,
+      default: "regular",
+      required: true,
+    },
+
+    // Regular contribution allocated to a period.
     regularAmount: moneyField(0),
 
     // Additional personal savings.
-    // Does not settle future contribution periods.
     additionalAmount: moneyField(0),
 
-    // Group fine.
-    // Never added to personal savings.
+    // Group fine. Never added to personal savings.
     fineAmount: moneyField(0),
 
-    // Calculated automatically from the three components.
+    // Calculated automatically from payment components.
     totalAmount: {
       type: Number,
       required: true,
@@ -89,12 +109,7 @@ const contributionPaymentSchema = new mongoose.Schema(
 
     paymentMethod: {
       type: String,
-      enum: [
-        "cash",
-        "bank",
-        "mobile_banking",
-        "other",
-      ],
+      enum: ["cash", "bank", "mobile_banking", "other"],
       default: "cash",
     },
 
@@ -119,7 +134,6 @@ const contributionPaymentSchema = new mongoose.Schema(
       required: true,
     },
 
-    // Original payment receipt is preserved after reversal.
     reversedAt: {
       type: Date,
       default: null,
@@ -231,7 +245,37 @@ contributionPaymentSchema.pre("validate", function () {
     );
   }
 
-  // A posted payment cannot have reversal information.
+  const category = this.paymentCategory || "regular";
+
+  // Regular payments must be linked to a contribution period.
+  if (category === "regular" && !this.contributionPeriod) {
+    this.invalidate(
+      "contributionPeriod",
+      "Regular payments must be linked to a contribution period"
+    );
+  }
+
+
+  // Extra savings must be standalone and contain additional savings only.
+  if (
+    ["half_yearly_extra", "yearly_extra"].includes(category)
+  ) {
+    if (this.contributionPeriod) {
+      this.invalidate(
+        "contributionPeriod",
+        "Standalone extra savings cannot be linked to a contribution period"
+      );
+    }
+
+    if (regular > 0 || fine > 0 || additional <= 0) {
+      this.invalidate(
+        "paymentCategory",
+        "Extra savings payments must contain additional savings only"
+      );
+    }
+  }
+
+  // A posted payment cannot contain reversal information.
   if (this.status === "posted") {
     if (
       this.reversedAt ||
