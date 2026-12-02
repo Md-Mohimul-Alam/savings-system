@@ -1,8 +1,14 @@
 
 const mongoose = require("mongoose");
 
+// --------------------------------------------------
+// MONEY HELPERS
+// --------------------------------------------------
+
 const validMoney = (value) => {
-  if (!Number.isFinite(value) || value < 0) return false;
+  if (!Number.isFinite(value) || value < 0) {
+    return false;
+  }
 
   const paisa = Math.round(value * 100);
 
@@ -25,6 +31,10 @@ const moneyField = (defaultValue = 0) => ({
 
 const toPaisa = (value) => Math.round(value * 100);
 
+// --------------------------------------------------
+// SCHEMA
+// --------------------------------------------------
+
 const contributionPaymentSchema = new mongoose.Schema(
   {
     member: {
@@ -41,18 +51,18 @@ const contributionPaymentSchema = new mongoose.Schema(
       index: true,
     },
 
-    // Portion applied to the current period's obligation.
+    // Regular contribution allocated to this period.
     regularAmount: moneyField(0),
 
     // Additional personal savings.
-    // This must not settle future contribution periods.
+    // Does not settle future contribution periods.
     additionalAmount: moneyField(0),
 
-    // Fine collected for the group.
-    // This is never added to personal savings.
+    // Group fine.
+    // Never added to personal savings.
     fineAmount: moneyField(0),
 
-    // Calculated by the model from the three components.
+    // Calculated automatically from the three components.
     totalAmount: {
       type: Number,
       required: true,
@@ -109,7 +119,7 @@ const contributionPaymentSchema = new mongoose.Schema(
       required: true,
     },
 
-    // Reversals must preserve the original receipt.
+    // Original payment receipt is preserved after reversal.
     reversedAt: {
       type: Date,
       default: null,
@@ -143,35 +153,48 @@ const contributionPaymentSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-    toJSON: { virtuals: true },
-    toObject: { virtuals: true },
+    toJSON: {
+      virtuals: true,
+    },
+    toObject: {
+      virtuals: true,
+    },
   }
 );
 
-// Member payment history.
+// --------------------------------------------------
+// INDEXES
+// --------------------------------------------------
+
 contributionPaymentSchema.index({
   dataScope: 1,
   member: 1,
   paymentDate: -1,
 });
 
-// Period payment history.
 contributionPaymentSchema.index({
   dataScope: 1,
   contributionPeriod: 1,
   paymentDate: -1,
 });
 
-// Admin payment reports.
 contributionPaymentSchema.index({
   dataScope: 1,
   status: 1,
   paymentDate: -1,
 });
 
+// --------------------------------------------------
+// VIRTUALS
+// --------------------------------------------------
+
 contributionPaymentSchema.virtual("isReversed").get(function () {
   return this.status === "reversed";
 });
+
+// --------------------------------------------------
+// VALIDATION
+// --------------------------------------------------
 
 contributionPaymentSchema.pre("validate", function () {
   const regular = this.regularAmount ?? 0;
@@ -208,6 +231,7 @@ contributionPaymentSchema.pre("validate", function () {
     );
   }
 
+  // A posted payment cannot have reversal information.
   if (this.status === "posted") {
     if (
       this.reversedAt ||
@@ -221,6 +245,7 @@ contributionPaymentSchema.pre("validate", function () {
     }
   }
 
+  // A reversed payment must preserve reversal details.
   if (this.status === "reversed") {
     if (!this.reversedAt || !this.reversedBy) {
       this.invalidate(
@@ -238,7 +263,13 @@ contributionPaymentSchema.pre("validate", function () {
   }
 });
 
-module.exports = mongoose.model(
-  "ContributionPayment",
-  contributionPaymentSchema
-);
+// --------------------------------------------------
+// MODEL REGISTRATION
+// --------------------------------------------------
+
+module.exports =
+  mongoose.models.ContributionPayment ||
+  mongoose.model(
+    "ContributionPayment",
+    contributionPaymentSchema
+  );

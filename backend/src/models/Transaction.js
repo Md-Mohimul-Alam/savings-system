@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const transactionSchema = new mongoose.Schema(
@@ -41,18 +42,20 @@ const transactionSchema = new mongoose.Schema(
       enum: ["IN", "OUT"],
     },
 
-    // Always non-negative. Direction determines the cash effect.
+    // Always non-negative. Direction determines cash effect.
     amount: {
       type: Number,
       required: true,
       min: 0,
       validate: {
         validator: function (value) {
+          if (!Number.isFinite(value) || value < 0) {
+            return false;
+          }
+
           const paisa = Math.round(value * 100);
 
           return (
-            Number.isFinite(value) &&
-            value >= 0 &&
             Number.isSafeInteger(paisa) &&
             Math.abs(value * 100 - paisa) <= 0.000001
           );
@@ -68,7 +71,7 @@ const transactionSchema = new mongoose.Schema(
       default: null,
     },
 
-    // Examples: Contribution, Loan, Expense, Investment, ExitRequest.
+    // Examples: Contribution, Loan, Expense, Investment.
     referenceType: {
       type: String,
       trim: true,
@@ -113,13 +116,17 @@ const transactionSchema = new mongoose.Schema(
   }
 );
 
-// Transaction history.
+// --------------------------------------------------
+// INDEXES
+// --------------------------------------------------
+
+// Transaction history
 transactionSchema.index({
   dataScope: 1,
   transactionDate: -1,
 });
 
-// Individual member history.
+// Individual member history
 transactionSchema.index({
   dataScope: 1,
   member: 1,
@@ -127,20 +134,23 @@ transactionSchema.index({
 });
 
 // Find ledger entries belonging to a source record.
-// Not unique: one contribution or loan can have multiple payments.
+// Not unique: one source record can have multiple entries.
 transactionSchema.index({
   dataScope: 1,
   referenceType: 1,
   referenceId: 1,
 });
 
-// Summaries by transaction type.
+// Summaries by transaction type
 transactionSchema.index({
   dataScope: 1,
   type: 1,
 });
 
-module.exports = mongoose.model(
-  "Transaction",
-  transactionSchema
-);
+// --------------------------------------------------
+// MODEL REGISTRATION
+// --------------------------------------------------
+
+module.exports =
+  mongoose.models.Transaction ||
+  mongoose.model("Transaction", transactionSchema);

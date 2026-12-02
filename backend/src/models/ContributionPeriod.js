@@ -1,6 +1,10 @@
 
 const mongoose = require("mongoose");
 
+// --------------------------------------------------
+// MONEY HELPERS
+// --------------------------------------------------
+
 const validMoney = (value) =>
   Number.isFinite(value) &&
   value >= 0 &&
@@ -18,7 +22,18 @@ const moneyField = (defaultValue = 0) => ({
   },
 });
 
-const roundMoney = (value) => Math.round(value * 100) / 100;
+const roundMoney = (value) =>
+  Math.round(Number(value || 0) * 100) / 100;
+
+const PERIOD_LIMITS = {
+  monthly: 12,
+  half_yearly: 2,
+  yearly: 1,
+};
+
+// --------------------------------------------------
+// SCHEMA
+// --------------------------------------------------
 
 const contributionPeriodSchema = new mongoose.Schema(
   {
@@ -73,8 +88,11 @@ const contributionPeriodSchema = new mongoose.Schema(
     },
 
     expectedAmount: moneyField(1000),
+
+    // Regular contribution payments only.
     paidAmount: moneyField(0),
 
+    // Fine is tracked separately.
     fineAmount: moneyField(0),
     finePaidAmount: moneyField(0),
 
@@ -116,8 +134,12 @@ const contributionPeriodSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-    toJSON: { virtuals: true },
-    toObject: { virtuals: true },
+    toJSON: {
+      virtuals: true,
+    },
+    toObject: {
+      virtuals: true,
+    },
   }
 );
 
@@ -133,7 +155,9 @@ contributionPeriodSchema.index(
     periodYear: 1,
     periodNumber: 1,
   },
-  { unique: true }
+  {
+    unique: true,
+  }
 );
 
 contributionPeriodSchema.index({
@@ -154,13 +178,19 @@ contributionPeriodSchema.index({
 
 contributionPeriodSchema.virtual("remainingAmount").get(function () {
   return roundMoney(
-    Math.max(0, this.expectedAmount - this.paidAmount)
+    Math.max(
+      0,
+      this.expectedAmount - this.paidAmount
+    )
   );
 });
 
 contributionPeriodSchema.virtual("remainingFine").get(function () {
   return roundMoney(
-    Math.max(0, this.fineAmount - this.finePaidAmount)
+    Math.max(
+      0,
+      this.fineAmount - this.finePaidAmount
+    )
   );
 });
 
@@ -177,8 +207,13 @@ contributionPeriodSchema.virtual("totalPaid").get(function () {
 });
 
 contributionPeriodSchema.virtual("fineStatus").get(function () {
-  if (this.fineAmount === 0) return "not_applicable";
-  if (this.remainingFine === 0) return "paid";
+  if (this.fineAmount === 0) {
+    return "not_applicable";
+  }
+
+  if (this.remainingFine === 0) {
+    return "paid";
+  }
 
   return this.finePaidAmount > 0 ? "partial" : "due";
 });
@@ -188,13 +223,7 @@ contributionPeriodSchema.virtual("fineStatus").get(function () {
 // --------------------------------------------------
 
 contributionPeriodSchema.pre("validate", function () {
-  const periodLimits = {
-    monthly: 12,
-    half_yearly: 2,
-    yearly: 1,
-  };
-
-  const limit = periodLimits[this.frequency];
+  const limit = PERIOD_LIMITS[this.frequency];
 
   if (
     !limit ||
@@ -208,22 +237,26 @@ contributionPeriodSchema.pre("validate", function () {
     );
   }
 
-  if (this.periodStart && this.periodEnd) {
-    if (this.periodStart > this.periodEnd) {
-      this.invalidate(
-        "periodEnd",
-        "Period end cannot be before period start"
-      );
-    }
+  if (
+    this.periodStart &&
+    this.periodEnd &&
+    this.periodStart > this.periodEnd
+  ) {
+    this.invalidate(
+      "periodEnd",
+      "Period end cannot be before period start"
+    );
   }
 
-  if (this.periodStart && this.dueDate) {
-    if (this.dueDate < this.periodStart) {
-      this.invalidate(
-        "dueDate",
-        "Due date cannot be before period start"
-      );
-    }
+  if (
+    this.periodStart &&
+    this.dueDate &&
+    this.dueDate < this.periodStart
+  ) {
+    this.invalidate(
+      "dueDate",
+      "Due date cannot be before period start"
+    );
   }
 
   if (this.paidAmount > this.expectedAmount) {
@@ -247,6 +280,7 @@ contributionPeriodSchema.pre("validate", function () {
     );
   }
 
+  // Status reflects regular contribution payment only.
   this.status =
     this.paidAmount >= this.expectedAmount
       ? "paid"
@@ -254,6 +288,10 @@ contributionPeriodSchema.pre("validate", function () {
         ? "partial"
         : "due";
 });
+
+// --------------------------------------------------
+// MODEL REGISTRATION
+// --------------------------------------------------
 
 module.exports =
   mongoose.models.ContributionPeriod ||
